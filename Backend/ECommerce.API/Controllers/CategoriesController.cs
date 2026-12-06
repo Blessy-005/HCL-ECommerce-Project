@@ -1,4 +1,4 @@
-using ECommerce.API.Data;
+﻿using ECommerce.API.Data;
 using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -36,6 +36,7 @@ public class CategoriesController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<Category>> CreateCategory(Category category)
     {
         _context.Categories.Add(category);
@@ -46,6 +47,7 @@ public class CategoriesController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> UpdateCategory(int id, Category category)
     {
         if (id != category.CategoryId)
@@ -69,6 +71,7 @@ public class CategoriesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteCategory(int id)
     {
         var category = await _context.Categories.FindAsync(id);
@@ -82,3 +85,4 @@ public class CategoriesController : ControllerBase
         return NoContent();
     }
 }
+

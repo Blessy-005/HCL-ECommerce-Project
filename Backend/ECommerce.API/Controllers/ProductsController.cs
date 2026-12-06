@@ -1,4 +1,4 @@
-using ECommerce.API.Data;
+﻿using ECommerce.API.Data;
 using ECommerce.API.DTOs;
 using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -41,6 +41,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<Product>> CreateProduct(ProductRequestDto request)
     {
         var categoryExists = await _context.Categories
@@ -68,6 +69,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> UpdateProduct(int id, ProductRequestDto request)
     {
         var product = await _context.Products.FindAsync(id);
@@ -92,6 +94,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteProduct(int id)
     {
         var product = await _context.Products.FindAsync(id);
@@ -105,3 +108,4 @@ public class ProductsController : ControllerBase
         return NoContent();
     }
 }
+
