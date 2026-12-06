@@ -1,0 +1,105 @@
+using ECommerce.API.Data;
+using ECommerce.API.DTOs;
+using ECommerce.API.Models;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ECommerce.API.Controllers;
+
+[Route("api/[controller]")]
+[ApiController]
+public class ProductsController : ControllerBase
+{
+    private readonly ECommerceDbContext _context;
+
+    public ProductsController(ECommerceDbContext context)
+    {
+        _context = context;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<IEnumerable<Product>>> GetProducts()
+    {
+        return await _context.Products
+            .Include(p => p.Category)
+            .ToListAsync();
+    }
+
+    [HttpGet("{id}")]
+    public async Task<ActionResult<Product>> GetProduct(int id)
+    {
+        var product = await _context.Products
+            .Include(p => p.Category)
+            .FirstOrDefaultAsync(p => p.ProductId == id);
+
+        if (product == null)
+            return NotFound();
+
+        return product;
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<Product>> CreateProduct(ProductRequestDto request)
+    {
+        var categoryExists = await _context.Categories
+            .AnyAsync(c => c.CategoryId == request.CategoryId);
+
+        if (!categoryExists)
+            return BadRequest("Invalid CategoryId.");
+
+        var product = new Product
+        {
+            ProductName = request.ProductName,
+            Description = request.Description,
+            Price = request.Price,
+            CategoryId = request.CategoryId,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.Products.Add(product);
+        await _context.SaveChangesAsync();
+
+        return CreatedAtAction(
+            nameof(GetProduct),
+            new { id = product.ProductId },
+            product);
+    }
+
+    [HttpPut("{id}")]
+    public async Task<IActionResult> UpdateProduct(int id, ProductRequestDto request)
+    {
+        var product = await _context.Products.FindAsync(id);
+
+        if (product == null)
+            return NotFound();
+
+        var categoryExists = await _context.Categories
+            .AnyAsync(c => c.CategoryId == request.CategoryId);
+
+        if (!categoryExists)
+            return BadRequest("Invalid CategoryId.");
+
+        product.ProductName = request.ProductName;
+        product.Description = request.Description;
+        product.Price = request.Price;
+        product.CategoryId = request.CategoryId;
+
+        await _context.SaveChangesAsync();
+
+        return NoContent();
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> DeleteProduct(int id)
+    {
+        var product = await _context.Products.FindAsync(id);
+
+        if (product == null)
+            return NotFound();
+
+        _context.Products.Remove(product);
+        await _context.SaveChangesAsync();
+
+        return NoContent();
+    }
+}
