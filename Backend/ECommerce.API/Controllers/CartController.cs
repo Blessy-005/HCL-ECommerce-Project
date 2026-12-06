@@ -1,4 +1,4 @@
-using ECommerce.API.Data;
+﻿using ECommerce.API.Data;
 using ECommerce.API.DTOs.Cart;
 using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -23,7 +23,6 @@ public class CartController : ControllerBase
     private int? GetCurrentUserId()
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
         return int.TryParse(userId, out var id) ? id : null;
     }
 
@@ -79,7 +78,6 @@ public class CartController : ControllerBase
             return Unauthorized();
 
         var cart = await GetOrCreateCartAsync(userId.Value);
-
         return Ok(MapCart(cart));
     }
 
@@ -98,14 +96,27 @@ public class CartController : ControllerBase
         if (product == null)
             return NotFound("Product not found.");
 
+        var inventory = await _context.Inventories
+            .FirstOrDefaultAsync(i => i.ProductId == request.ProductId);
+
+        if (inventory == null)
+            return Conflict("Inventory is not configured for this product.");
+
         var cart = await GetOrCreateCartAsync(userId.Value);
 
         var existingItem = cart.CartItems
             .FirstOrDefault(item => item.ProductId == request.ProductId);
 
+        var requestedQuantity = request.Quantity +
+            (existingItem?.Quantity ?? 0);
+
+        if (requestedQuantity > inventory.StockQuantity)
+            return Conflict(
+                $"Only {inventory.StockQuantity} units are currently available.");
+
         if (existingItem != null)
         {
-            existingItem.Quantity += request.Quantity;
+            existingItem.Quantity = requestedQuantity;
         }
         else
         {
@@ -144,6 +155,16 @@ public class CartController : ControllerBase
         if (item == null)
             return NotFound("Cart item not found.");
 
+        var inventory = await _context.Inventories
+            .FirstOrDefaultAsync(i => i.ProductId == item.ProductId);
+
+        if (inventory == null)
+            return Conflict("Inventory is not configured for this product.");
+
+        if (request.Quantity > inventory.StockQuantity)
+            return Conflict(
+                $"Only {inventory.StockQuantity} units are currently available.");
+
         item.Quantity = request.Quantity;
 
         await _context.SaveChangesAsync();
@@ -174,7 +195,6 @@ public class CartController : ControllerBase
             return NotFound("Cart item not found.");
 
         _context.CartItems.Remove(item);
-
         await _context.SaveChangesAsync();
 
         return Ok("Cart item removed successfully.");
@@ -196,7 +216,6 @@ public class CartController : ControllerBase
             return NotFound("Cart not found.");
 
         _context.CartItems.RemoveRange(cart.CartItems);
-
         await _context.SaveChangesAsync();
 
         return Ok("Cart cleared successfully.");

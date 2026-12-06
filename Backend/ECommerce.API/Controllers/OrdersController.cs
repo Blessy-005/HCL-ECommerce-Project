@@ -1,4 +1,4 @@
-using ECommerce.API.Data;
+﻿using ECommerce.API.Data;
 using ECommerce.API.DTOs.Orders;
 using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -23,7 +23,6 @@ public class OrdersController : ControllerBase
     private int? GetCurrentUserId()
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
         return int.TryParse(userId, out var id) ? id : null;
     }
 
@@ -70,6 +69,37 @@ public class OrdersController : ControllerBase
         await using var transaction =
             await _context.Database.BeginTransactionAsync();
 
+        // Atomically check and deduct stock for every cart item.
+        foreach (var item in cart.CartItems)
+        {
+            var affectedRows = await _context.Inventories
+                .Where(i =>
+                    i.ProductId == item.ProductId &&
+                    i.StockQuantity >= item.Quantity)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(
+                        i => i.StockQuantity,
+                        i => i.StockQuantity - item.Quantity)
+                    .SetProperty(
+                        i => i.LastUpdated,
+                        DateTime.UtcNow));
+
+            if (affectedRows == 0)
+            {
+                var inventory = await _context.Inventories
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(i => i.ProductId == item.ProductId);
+
+                if (inventory == null)
+                    return Conflict(
+                        $"Inventory is not configured for {item.Product.ProductName}.");
+
+                return Conflict(
+                    $"Insufficient stock for {item.Product.ProductName}. " +
+                    $"Available: {inventory.StockQuantity}, requested: {item.Quantity}.");
+            }
+        }
+
         var order = new Order
         {
             UserId = userId.Value,
@@ -89,11 +119,9 @@ public class OrdersController : ControllerBase
         };
 
         _context.Orders.Add(order);
-
         await _context.SaveChangesAsync();
 
         _context.CartItems.RemoveRange(cart.CartItems);
-
         await _context.SaveChangesAsync();
 
         await transaction.CommitAsync();
@@ -161,6 +189,8 @@ public class OrdersController : ControllerBase
             return Unauthorized();
 
         var order = await _context.Orders
+            .Include(o => o.OrderItems)
+            .ThenInclude(oi => oi.Product)
             .FirstOrDefaultAsync(o =>
                 o.OrderId == id &&
                 o.UserId == userId.Value);
@@ -169,18 +199,51 @@ public class OrdersController : ControllerBase
             return NotFound("Order not found.");
 
         if (order.Status != "Pending")
-            return BadRequest(
-                "Only pending orders can be cancelled.");
+            return BadRequest("Only pending orders can be cancelled.");
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
+        // Change status only if it is still Pending.
+        var affectedOrders = await _context.Orders
+            .Where(o =>
+                o.OrderId == id &&
+                o.UserId == userId.Value &&
+                o.Status == "Pending")
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(o => o.Status, "Cancelled"));
+
+        if (affectedOrders == 0)
+            return Conflict("This order has already been processed.");
+
+        // Restore stock for every item in the cancelled order.
+        foreach (var item in order.OrderItems)
+        {
+            var affectedInventory = await _context.Inventories
+                .Where(i => i.ProductId == item.ProductId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(
+                        i => i.StockQuantity,
+                        i => i.StockQuantity + item.Quantity)
+                    .SetProperty(
+                        i => i.LastUpdated,
+                        DateTime.UtcNow));
+
+            if (affectedInventory == 0)
+                return Conflict(
+                    $"Could not restore inventory for {item.Product.ProductName}. " +
+                    "Please contact an administrator.");
+        }
+
+        await transaction.CommitAsync();
 
         order.Status = "Cancelled";
-
-        await _context.SaveChangesAsync();
 
         return Ok(new CancelOrderResponseDto
         {
             OrderId = order.OrderId,
             Status = order.Status,
-            Message = "Order cancelled successfully."
+            Message = "Order cancelled successfully. Stock has been restored."
         });
     }
 }
