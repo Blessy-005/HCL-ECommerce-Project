@@ -1,0 +1,204 @@
+using ECommerce.API.Data;
+using ECommerce.API.DTOs.Cart;
+using ECommerce.API.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
+
+namespace ECommerce.API.Controllers;
+
+[Route("api/[controller]")]
+[ApiController]
+[Authorize]
+public class CartController : ControllerBase
+{
+    private readonly ECommerceDbContext _context;
+
+    public CartController(ECommerceDbContext context)
+    {
+        _context = context;
+    }
+
+    private int? GetCurrentUserId()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        return int.TryParse(userId, out var id) ? id : null;
+    }
+
+    private async Task<Cart> GetOrCreateCartAsync(int userId)
+    {
+        var cart = await _context.Carts
+            .Include(c => c.CartItems)
+            .ThenInclude(ci => ci.Product)
+            .FirstOrDefaultAsync(c => c.UserId == userId);
+
+        if (cart != null)
+            return cart;
+
+        cart = new Cart
+        {
+            UserId = userId,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.Carts.Add(cart);
+        await _context.SaveChangesAsync();
+
+        return cart;
+    }
+
+    private static CartResponseDto MapCart(Cart cart)
+    {
+        var items = cart.CartItems.Select(item =>
+            new CartItemResponseDto
+            {
+                CartItemId = item.CartItemId,
+                ProductId = item.ProductId,
+                ProductName = item.Product.ProductName,
+                Price = item.Product.Price,
+                Quantity = item.Quantity,
+                Subtotal = item.Product.Price * item.Quantity
+            }).ToList();
+
+        return new CartResponseDto
+        {
+            CartId = cart.CartId,
+            Items = items,
+            TotalAmount = items.Sum(item => item.Subtotal)
+        };
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<CartResponseDto>> GetCart()
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var cart = await GetOrCreateCartAsync(userId.Value);
+
+        return Ok(MapCart(cart));
+    }
+
+    [HttpPost("items")]
+    public async Task<ActionResult<CartResponseDto>> AddItem(
+        AddCartItemDto request)
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var product = await _context.Products
+            .FirstOrDefaultAsync(p => p.ProductId == request.ProductId);
+
+        if (product == null)
+            return NotFound("Product not found.");
+
+        var cart = await GetOrCreateCartAsync(userId.Value);
+
+        var existingItem = cart.CartItems
+            .FirstOrDefault(item => item.ProductId == request.ProductId);
+
+        if (existingItem != null)
+        {
+            existingItem.Quantity += request.Quantity;
+        }
+        else
+        {
+            cart.CartItems.Add(new CartItem
+            {
+                ProductId = product.ProductId,
+                Quantity = request.Quantity
+            });
+        }
+
+        await _context.SaveChangesAsync();
+
+        var updatedCart = await _context.Carts
+            .Include(c => c.CartItems)
+            .ThenInclude(ci => ci.Product)
+            .FirstAsync(c => c.CartId == cart.CartId);
+
+        return Ok(MapCart(updatedCart));
+    }
+
+    [HttpPut("items/{id:int}")]
+    public async Task<ActionResult<CartResponseDto>> UpdateItem(
+        int id, UpdateCartItemDto request)
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var item = await _context.CartItems
+            .Include(ci => ci.Cart)
+            .FirstOrDefaultAsync(ci =>
+                ci.CartItemId == id &&
+                ci.Cart.UserId == userId.Value);
+
+        if (item == null)
+            return NotFound("Cart item not found.");
+
+        item.Quantity = request.Quantity;
+
+        await _context.SaveChangesAsync();
+
+        var cart = await _context.Carts
+            .Include(c => c.CartItems)
+            .ThenInclude(ci => ci.Product)
+            .FirstAsync(c => c.CartId == item.CartId);
+
+        return Ok(MapCart(cart));
+    }
+
+    [HttpDelete("items/{id:int}")]
+    public async Task<IActionResult> RemoveItem(int id)
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var item = await _context.CartItems
+            .Include(ci => ci.Cart)
+            .FirstOrDefaultAsync(ci =>
+                ci.CartItemId == id &&
+                ci.Cart.UserId == userId.Value);
+
+        if (item == null)
+            return NotFound("Cart item not found.");
+
+        _context.CartItems.Remove(item);
+
+        await _context.SaveChangesAsync();
+
+        return Ok("Cart item removed successfully.");
+    }
+
+    [HttpDelete]
+    public async Task<IActionResult> ClearCart()
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var cart = await _context.Carts
+            .Include(c => c.CartItems)
+            .FirstOrDefaultAsync(c => c.UserId == userId.Value);
+
+        if (cart == null)
+            return NotFound("Cart not found.");
+
+        _context.CartItems.RemoveRange(cart.CartItems);
+
+        await _context.SaveChangesAsync();
+
+        return Ok("Cart cleared successfully.");
+    }
+}
