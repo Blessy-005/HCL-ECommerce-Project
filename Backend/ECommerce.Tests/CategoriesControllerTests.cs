@@ -1,10 +1,12 @@
 ﻿using ECommerce.API.Controllers;
 using ECommerce.API.Data;
+using ECommerce.API.DTOs.Categories;
 using ECommerce.API.Models;
+using ECommerce.API.Repositories;
+using ECommerce.API.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace ECommerce.Tests;
 
@@ -26,40 +28,40 @@ public class CategoriesControllerTests : IDisposable
         _context = new ECommerceDbContext(options);
         _context.Database.EnsureCreated();
 
-        _controller = new CategoriesController(_context);
+        var repository = new CategoryRepository(_context);
+        var service = new CategoryService(repository);
+        _controller = new CategoriesController(service);
     }
 
     [Fact]
     public async Task GetCategories_ShouldReturnAllCategories()
     {
         _context.Categories.AddRange(
-            new Category { CategoryName = "Electronics" },
-            new Category { CategoryName = "Books" }
+            new Category { CategoryName = "Electronics", IsActive = true },
+            new Category { CategoryName = "Books", IsActive = false }
         );
-
         await _context.SaveChangesAsync();
 
         var result = await _controller.GetCategories();
 
-        Assert.NotNull(result.Value);
-        Assert.Equal(2, result.Value.Count());
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var categories = Assert.IsType<IEnumerable<CategoryResponseDto>>(okResult.Value, exactMatch: false).ToList();
+        Assert.Equal(2, categories.Count);
     }
 
     [Fact]
     public async Task GetCategory_ExistingId_ShouldReturnCategory()
     {
-        var category = new Category
-        {
-            CategoryName = "Electronics"
-        };
-
+        var category = new Category { CategoryName = "Electronics", IsActive = true };
         _context.Categories.Add(category);
         await _context.SaveChangesAsync();
 
         var result = await _controller.GetCategory(category.CategoryId);
 
-        Assert.NotNull(result.Value);
-        Assert.Equal("Electronics", result.Value.CategoryName);
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<CategoryResponseDto>(okResult.Value);
+        Assert.Equal("Electronics", dto.CategoryName);
+        Assert.True(dto.IsActive);
     }
 
     [Fact]
@@ -67,84 +69,69 @@ public class CategoriesControllerTests : IDisposable
     {
         var result = await _controller.GetCategory(999);
 
-        Assert.IsType<NotFoundResult>(result.Result);
+        Assert.IsType<NotFoundObjectResult>(result.Result);
     }
 
     [Fact]
     public async Task CreateCategory_ValidCategory_ShouldCreateCategory()
     {
-        var category = new Category
+        var request = new CreateCategoryDto
         {
             CategoryName = "Electronics",
-            Description = "Electronic products"
+            Description = "Electronic products",
+            IsActive = true
         };
 
-        var result = await _controller.CreateCategory(category);
+        var result = await _controller.CreateCategory(request);
 
-        var createdResult = Assert.IsType<CreatedAtActionResult>(
-            result.Result);
-
-        Assert.Equal(category.CategoryId,
-            Assert.IsType<Category>(createdResult.Value).CategoryId);
-
+        var createdResult = Assert.IsType<CreatedAtActionResult>(result.Result);
+        var created = Assert.IsType<CategoryResponseDto>(createdResult.Value);
+        Assert.Equal("Electronics", created.CategoryName);
+        Assert.True(created.IsActive);
         Assert.Equal(1, await _context.Categories.CountAsync());
     }
 
     [Fact]
-    public async Task UpdateCategory_MatchingId_ShouldReturnNoContent()
+    public async Task UpdateCategory_ValidRequest_ShouldReturnNoContent()
     {
-        var category = new Category
-        {
-            CategoryName = "Electronics"
-        };
-
+        var category = new Category { CategoryName = "Electronics", IsActive = true };
         _context.Categories.Add(category);
         await _context.SaveChangesAsync();
 
-        // Simulate a separate HTTP request with a new entity instance.
-        _context.Entry(category).State = EntityState.Detached;
-
-        var updatedCategory = new Category
+        var updateDto = new UpdateCategoryDto
         {
-            CategoryId = category.CategoryId,
             CategoryName = "Updated Electronics",
-            Description = "Updated description"
+            Description = "Updated description",
+            IsActive = false
         };
 
-        var result = await _controller.UpdateCategory(
-            category.CategoryId,
-            updatedCategory);
+        var result = await _controller.UpdateCategory(category.CategoryId, updateDto);
 
         Assert.IsType<NoContentResult>(result);
 
-        var savedCategory = await _context.Categories
-            .FindAsync(category.CategoryId);
-
+        var savedCategory = await _context.Categories.FindAsync(category.CategoryId);
         Assert.Equal("Updated Electronics", savedCategory!.CategoryName);
+        Assert.False(savedCategory.IsActive);
     }
 
     [Fact]
-    public async Task UpdateCategory_MismatchedId_ShouldReturnBadRequest()
+    public async Task UpdateCategory_NonExistentId_ShouldReturnNotFound()
     {
-        var category = new Category
+        var updateDto = new UpdateCategoryDto
         {
-            CategoryId = 10,
-            CategoryName = "Electronics"
+            CategoryName = "Electronics",
+            IsActive = true
         };
 
-        var result = await _controller.UpdateCategory(20, category);
+        var result = await _controller.UpdateCategory(999, updateDto);
 
-        Assert.IsType<BadRequestResult>(result);
+        Assert.IsType<NotFoundObjectResult>(result);
     }
 
     [Fact]
     public async Task DeleteCategory_ExistingId_ShouldReturnNoContent()
     {
-        var category = new Category
-        {
-            CategoryName = "Electronics"
-        };
-
+        var category = new Category { CategoryName = "Electronics" };
         _context.Categories.Add(category);
         await _context.SaveChangesAsync();
 
@@ -159,7 +146,7 @@ public class CategoriesControllerTests : IDisposable
     {
         var result = await _controller.DeleteCategory(999);
 
-        Assert.IsType<NotFoundResult>(result);
+        Assert.IsType<NotFoundObjectResult>(result);
     }
 
     [Fact]
@@ -168,7 +155,10 @@ public class CategoriesControllerTests : IDisposable
         _context.Categories.Add(new Category { CategoryName = "Electronics" });
         await _context.SaveChangesAsync();
 
-        var result = await _controller.CreateCategory(new Category { CategoryName = " electronics " });
+        var result = await _controller.CreateCategory(new CreateCategoryDto
+        {
+            CategoryName = " electronics "
+        });
 
         Assert.IsType<ConflictObjectResult>(result.Result);
     }
@@ -201,4 +191,3 @@ public class CategoriesControllerTests : IDisposable
         GC.SuppressFinalize(this);
     }
 }
-

@@ -22,6 +22,8 @@ public partial class Product
 
     public int CategoryId { get; set; }
 
+    public bool IsActive { get; set; } = true;
+
     public DateTime CreatedAt { get; set; }
 
     [InverseProperty("Product")]

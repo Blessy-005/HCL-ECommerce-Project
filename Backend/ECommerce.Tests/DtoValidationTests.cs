@@ -1,8 +1,10 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using ECommerce.API.DTOs;
 using ECommerce.API.DTOs.Cart;
+using ECommerce.API.DTOs.Categories;
 using ECommerce.API.DTOs.Inventory;
 using ECommerce.API.DTOs.Payments;
+using ECommerce.API.DTOs.Products;
 using Xunit;
 
 namespace ECommerce.Tests;
@@ -360,6 +362,73 @@ public class DtoValidationTests
         {
             OrderId = 0,
             PaymentMethod = "UPI"
+        };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
+    // DAY 2 CATEGORY & PRODUCT DTO TESTS
+
+    [Fact]
+    public void CreateCategoryDto_ValidData_ShouldPass()
+    {
+        var dto = new CreateCategoryDto
+        {
+            CategoryName = "Electronics",
+            Description = "Devices",
+            IsActive = true
+        };
+
+        Assert.Empty(Validate(dto));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("A")]
+    public void CreateCategoryDto_InvalidName_ShouldFail(string name)
+    {
+        var dto = new CreateCategoryDto
+        {
+            CategoryName = name
+        };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
+    [Fact]
+    public void UpdateCategoryDto_TooLongName_ShouldFail()
+    {
+        var dto = new UpdateCategoryDto
+        {
+            CategoryName = new string('X', 101)
+        };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public void CreateProductDto_InvalidPrice_ShouldFail(decimal price)
+    {
+        var dto = new CreateProductDto
+        {
+            ProductName = "Mouse",
+            Price = price,
+            CategoryId = 1
+        };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
+    [Fact]
+    public void UpdateProductDto_InvalidCategoryId_ShouldFail()
+    {
+        var dto = new UpdateProductDto
+        {
+            ProductName = "Mouse",
+            Price = 500m,
+            CategoryId = 0
         };
 
         Assert.NotEmpty(Validate(dto));

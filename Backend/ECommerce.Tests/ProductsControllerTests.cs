@@ -1,11 +1,12 @@
 ﻿using ECommerce.API.Controllers;
 using ECommerce.API.Data;
-using ECommerce.API.DTOs;
+using ECommerce.API.DTOs.Products;
 using ECommerce.API.Models;
+using ECommerce.API.Repositories;
+using ECommerce.API.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Xunit;
 
 namespace ECommerce.Tests;
 
@@ -27,14 +28,18 @@ public class ProductsControllerTests : IDisposable
         _context = new ECommerceDbContext(options);
         _context.Database.EnsureCreated();
 
-        _controller = new ProductsController(_context);
+        var productRepository = new ProductRepository(_context);
+        var categoryRepository = new CategoryRepository(_context);
+        var productService = new ProductService(productRepository, categoryRepository);
+        _controller = new ProductsController(productService);
     }
 
     private async Task<Category> AddCategoryAsync()
     {
         var category = new Category
         {
-            CategoryName = "Electronics"
+            CategoryName = "Electronics",
+            IsActive = true
         };
 
         _context.Categories.Add(category);
@@ -43,14 +48,15 @@ public class ProductsControllerTests : IDisposable
         return category;
     }
 
-    private static ProductRequestDto ValidProductRequest(int categoryId)
+    private static CreateProductDto ValidCreateRequest(int categoryId)
     {
-        return new ProductRequestDto
+        return new CreateProductDto
         {
             ProductName = "Wireless Mouse",
             Description = "Wireless computer mouse",
             Price = 599,
-            CategoryId = categoryId
+            CategoryId = categoryId,
+            IsActive = true
         };
     }
 
@@ -65,6 +71,7 @@ public class ProductsControllerTests : IDisposable
             Description = "Computer mouse",
             Price = 599,
             CategoryId = category.CategoryId,
+            IsActive = true,
             CreatedAt = DateTime.UtcNow
         });
 
@@ -72,13 +79,13 @@ public class ProductsControllerTests : IDisposable
 
         var result = await _controller.GetProducts();
 
-        Assert.NotNull(result.Value);
-
-        var products = result.Value.ToList();
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var products = Assert.IsType<IEnumerable<ProductResponseDto>>(okResult.Value, exactMatch: false).ToList();
 
         Assert.Single(products);
         Assert.Equal("Wireless Mouse", products[0].ProductName);
-        Assert.Equal("Electronics", products[0].Category.CategoryName);
+        Assert.Equal("Electronics", products[0].CategoryName);
+        Assert.Equal("Electronics", products[0].Category?.CategoryName);
     }
 
     [Fact]
@@ -91,6 +98,7 @@ public class ProductsControllerTests : IDisposable
             ProductName = "Wireless Mouse",
             Price = 599,
             CategoryId = category.CategoryId,
+            IsActive = true,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -99,9 +107,10 @@ public class ProductsControllerTests : IDisposable
 
         var result = await _controller.GetProduct(product.ProductId);
 
-        Assert.NotNull(result.Value);
-        Assert.Equal("Wireless Mouse", result.Value.ProductName);
-        Assert.Equal("Electronics", result.Value.Category.CategoryName);
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<ProductResponseDto>(okResult.Value);
+        Assert.Equal("Wireless Mouse", dto.ProductName);
+        Assert.Equal("Electronics", dto.CategoryName);
     }
 
     [Fact]
@@ -109,25 +118,22 @@ public class ProductsControllerTests : IDisposable
     {
         var result = await _controller.GetProduct(999);
 
-        Assert.IsType<NotFoundResult>(result.Result);
+        Assert.IsType<NotFoundObjectResult>(result.Result);
     }
 
     [Fact]
     public async Task CreateProduct_ValidRequest_ShouldCreateProduct()
     {
         var category = await AddCategoryAsync();
-
-        var request = ValidProductRequest(category.CategoryId);
+        var request = ValidCreateRequest(category.CategoryId);
 
         var result = await _controller.CreateProduct(request);
 
-        var createdResult = Assert.IsType<CreatedAtActionResult>(
-            result.Result);
-
-        var createdProduct = Assert.IsType<Product>(
-            createdResult.Value);
+        var createdResult = Assert.IsType<CreatedAtActionResult>(result.Result);
+        var createdProduct = Assert.IsType<ProductResponseDto>(createdResult.Value);
 
         Assert.Equal("Wireless Mouse", createdProduct.ProductName);
+        Assert.Equal("Electronics", createdProduct.CategoryName);
         Assert.Equal(599, createdProduct.Price);
         Assert.Equal(1, await _context.Products.CountAsync());
     }
@@ -135,13 +141,11 @@ public class ProductsControllerTests : IDisposable
     [Fact]
     public async Task CreateProduct_InvalidCategory_ShouldReturnBadRequest()
     {
-        var request = ValidProductRequest(999);
+        var request = ValidCreateRequest(999);
 
         var result = await _controller.CreateProduct(request);
 
-        var badRequest = Assert.IsType<BadRequestObjectResult>(
-            result.Result);
-
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
         Assert.Equal("Invalid CategoryId.", badRequest.Value);
         Assert.Empty(await _context.Products.ToListAsync());
     }
@@ -156,30 +160,30 @@ public class ProductsControllerTests : IDisposable
             ProductName = "Old Mouse",
             Price = 400,
             CategoryId = category.CategoryId,
+            IsActive = true,
             CreatedAt = DateTime.UtcNow
         };
 
         _context.Products.Add(product);
         await _context.SaveChangesAsync();
 
-        var request = new ProductRequestDto
+        var request = new UpdateProductDto
         {
             ProductName = "Updated Mouse",
             Description = "Updated description",
             Price = 799,
-            CategoryId = category.CategoryId
+            CategoryId = category.CategoryId,
+            IsActive = false
         };
 
-        var result = await _controller.UpdateProduct(
-            product.ProductId, request);
+        var result = await _controller.UpdateProduct(product.ProductId, request);
 
         Assert.IsType<NoContentResult>(result);
 
-        var savedProduct = await _context.Products
-            .FindAsync(product.ProductId);
-
+        var savedProduct = await _context.Products.FindAsync(product.ProductId);
         Assert.Equal("Updated Mouse", savedProduct!.ProductName);
         Assert.Equal(799, savedProduct.Price);
+        Assert.False(savedProduct.IsActive);
     }
 
     [Fact]
@@ -187,11 +191,16 @@ public class ProductsControllerTests : IDisposable
     {
         var category = await AddCategoryAsync();
 
-        var request = ValidProductRequest(category.CategoryId);
+        var request = new UpdateProductDto
+        {
+            ProductName = "Wireless Mouse",
+            Price = 599,
+            CategoryId = category.CategoryId
+        };
 
         var result = await _controller.UpdateProduct(999, request);
 
-        Assert.IsType<NotFoundResult>(result);
+        Assert.IsType<NotFoundObjectResult>(result);
     }
 
     [Fact]
@@ -210,13 +219,16 @@ public class ProductsControllerTests : IDisposable
         _context.Products.Add(product);
         await _context.SaveChangesAsync();
 
-        var request = ValidProductRequest(999);
+        var request = new UpdateProductDto
+        {
+            ProductName = "Wireless Mouse",
+            Price = 599,
+            CategoryId = 999
+        };
 
-        var result = await _controller.UpdateProduct(
-            product.ProductId, request);
+        var result = await _controller.UpdateProduct(product.ProductId, request);
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
-
         Assert.Equal("Invalid CategoryId.", badRequest.Value);
     }
 
@@ -247,7 +259,7 @@ public class ProductsControllerTests : IDisposable
     {
         var result = await _controller.DeleteProduct(999);
 
-        Assert.IsType<NotFoundResult>(result);
+        Assert.IsType<NotFoundObjectResult>(result);
     }
 
     [Fact]

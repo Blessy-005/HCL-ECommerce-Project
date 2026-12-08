@@ -1,9 +1,8 @@
-﻿using ECommerce.API.Data;
-using ECommerce.API.DTOs;
-using ECommerce.API.Models;
+﻿using ECommerce.API.DTOs.Products;
+using ECommerce.API.Services.Common;
+using ECommerce.API.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace ECommerce.API.Controllers;
 
@@ -12,107 +11,75 @@ namespace ECommerce.API.Controllers;
 [Authorize]
 public class ProductsController : ControllerBase
 {
-    private readonly ECommerceDbContext _context;
+    private readonly IProductService _productService;
 
-    public ProductsController(ECommerceDbContext context)
+    public ProductsController(IProductService productService)
     {
-        _context = context;
+        _productService = productService;
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<Product>>> GetProducts()
+    public async Task<ActionResult<IEnumerable<ProductResponseDto>>> GetProducts()
     {
-        return await _context.Products
-            .Include(p => p.Category)
-            .ToListAsync();
+        var products = await _productService.GetAllAsync();
+        return Ok(products);
     }
 
-    [HttpGet("{id}")]
-    public async Task<ActionResult<Product>> GetProduct(int id)
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<ProductResponseDto>> GetProduct(int id)
     {
-        var product = await _context.Products
-            .Include(p => p.Category)
-            .FirstOrDefaultAsync(p => p.ProductId == id);
-
-        if (product == null)
-            return NotFound();
-
-        return product;
+        var result = await _productService.GetByIdAsync(id);
+        return result.Status switch
+        {
+            ServiceStatus.Ok => Ok(result.Data),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.NotFound => NotFound(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 
     [HttpPost]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<Product>> CreateProduct(ProductRequestDto request)
+    public async Task<ActionResult<ProductResponseDto>> CreateProduct(CreateProductDto request)
     {
-        var categoryExists = await _context.Categories
-            .AnyAsync(c => c.CategoryId == request.CategoryId);
-
-        if (!categoryExists)
-            return BadRequest("Invalid CategoryId.");
-
-        var product = new Product
+        var result = await _productService.CreateAsync(request);
+        return result.Status switch
         {
-            ProductName = request.ProductName,
-            Description = request.Description,
-            Price = request.Price,
-            CategoryId = request.CategoryId,
-            CreatedAt = DateTime.UtcNow
+            ServiceStatus.Created => CreatedAtAction(
+                nameof(GetProduct),
+                new { id = result.Data!.ProductId },
+                result.Data),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            _ => StatusCode(500)
         };
-
-        _context.Products.Add(product);
-        await _context.SaveChangesAsync();
-
-        return CreatedAtAction(
-            nameof(GetProduct),
-            new { id = product.ProductId },
-            product);
     }
 
-    [HttpPut("{id}")]
+    [HttpPut("{id:int}")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> UpdateProduct(int id, ProductRequestDto request)
+    public async Task<IActionResult> UpdateProduct(int id, UpdateProductDto request)
     {
-        var product = await _context.Products.FindAsync(id);
-
-        if (product == null)
-            return NotFound();
-
-        var categoryExists = await _context.Categories
-            .AnyAsync(c => c.CategoryId == request.CategoryId);
-
-        if (!categoryExists)
-            return BadRequest("Invalid CategoryId.");
-
-        product.ProductName = request.ProductName;
-        product.Description = request.Description;
-        product.Price = request.Price;
-        product.CategoryId = request.CategoryId;
-
-        await _context.SaveChangesAsync();
-
-        return NoContent();
+        var result = await _productService.UpdateAsync(id, request);
+        return result.Status switch
+        {
+            ServiceStatus.NoContent => NoContent(),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.NotFound => NotFound(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteProduct(int id)
     {
-        var product = await _context.Products.FindAsync(id);
-
-        if (product == null)
-            return NotFound();
-
-        var isReferenced = await _context.OrderItems.AnyAsync(oi => oi.ProductId == id)
-            || await _context.CartItems.AnyAsync(ci => ci.ProductId == id)
-            || await _context.Inventories.AnyAsync(i => i.ProductId == id);
-
-        if (isReferenced)
-            return Conflict("Cannot delete product because it is referenced by inventory, carts, or orders.");
-
-        _context.Products.Remove(product);
-        await _context.SaveChangesAsync();
-
-        return NoContent();
+        var result = await _productService.DeleteAsync(id);
+        return result.Status switch
+        {
+            ServiceStatus.NoContent => NoContent(),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.NotFound => NotFound(result.ErrorMessage),
+            ServiceStatus.Conflict => Conflict(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 }
-

@@ -1,8 +1,8 @@
-﻿using ECommerce.API.Data;
-using ECommerce.API.Models;
+﻿using ECommerce.API.DTOs.Categories;
+using ECommerce.API.Services.Common;
+using ECommerce.API.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace ECommerce.API.Controllers;
 
@@ -11,92 +11,77 @@ namespace ECommerce.API.Controllers;
 [Authorize]
 public class CategoriesController : ControllerBase
 {
-    private readonly ECommerceDbContext _context;
+    private readonly ICategoryService _categoryService;
 
-    public CategoriesController(ECommerceDbContext context)
+    public CategoriesController(ICategoryService categoryService)
     {
-        _context = context;
+        _categoryService = categoryService;
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<Category>>> GetCategories()
+    public async Task<ActionResult<IEnumerable<CategoryResponseDto>>> GetCategories()
     {
-        return await _context.Categories.ToListAsync();
+        var categories = await _categoryService.GetAllAsync();
+        return Ok(categories);
     }
 
-    [HttpGet("{id}")]
-    public async Task<ActionResult<Category>> GetCategory(int id)
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<CategoryResponseDto>> GetCategory(int id)
     {
-        var category = await _context.Categories.FindAsync(id);
-
-        if (category == null)
-            return NotFound();
-
-        return category;
+        var result = await _categoryService.GetByIdAsync(id);
+        return result.Status switch
+        {
+            ServiceStatus.Ok => Ok(result.Data),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.NotFound => NotFound(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 
     [HttpPost]
     [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<Category>> CreateCategory(Category category)
+    public async Task<ActionResult<CategoryResponseDto>> CreateCategory(CreateCategoryDto request)
     {
-        var trimmedName = category.CategoryName.Trim();
-        var duplicateExists = await _context.Categories
-            .AnyAsync(c => c.CategoryName.ToLower() == trimmedName.ToLower());
-
-        if (duplicateExists)
-            return Conflict("Category already exists.");
-
-        category.CategoryName = trimmedName;
-        _context.Categories.Add(category);
-        await _context.SaveChangesAsync();
-
-        return CreatedAtAction(nameof(GetCategory),
-            new { id = category.CategoryId }, category);
+        var result = await _categoryService.CreateAsync(request);
+        return result.Status switch
+        {
+            ServiceStatus.Created => CreatedAtAction(
+                nameof(GetCategory),
+                new { id = result.Data!.CategoryId },
+                result.Data),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.Conflict => Conflict(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 
-    [HttpPut("{id}")]
+    [HttpPut("{id:int}")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> UpdateCategory(int id, Category category)
+    public async Task<IActionResult> UpdateCategory(int id, UpdateCategoryDto request)
     {
-        if (id != category.CategoryId)
-            return BadRequest();
-
-        _context.Entry(category).State = EntityState.Modified;
-
-        try
+        var result = await _categoryService.UpdateAsync(id, request);
+        return result.Status switch
         {
-            await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            if (!await _context.Categories.AnyAsync(e => e.CategoryId == id))
-                return NotFound();
-
-            throw;
-        }
-
-        return NoContent();
+            ServiceStatus.NoContent => NoContent(),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.NotFound => NotFound(result.ErrorMessage),
+            ServiceStatus.Conflict => Conflict(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteCategory(int id)
     {
-        var category = await _context.Categories.FindAsync(id);
-
-        if (category == null)
-            return NotFound();
-
-        var hasProducts = await _context.Products
-            .AnyAsync(p => p.CategoryId == id);
-
-        if (hasProducts)
-            return Conflict("Cannot delete category while products are assigned to it.");
-
-        _context.Categories.Remove(category);
-        await _context.SaveChangesAsync();
-
-        return NoContent();
+        var result = await _categoryService.DeleteAsync(id);
+        return result.Status switch
+        {
+            ServiceStatus.NoContent => NoContent(),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            ServiceStatus.NotFound => NotFound(result.ErrorMessage),
+            ServiceStatus.Conflict => Conflict(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 }
-

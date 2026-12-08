@@ -4,9 +4,11 @@ using System.Net.Http.Json;
 using ECommerce.API.Data;
 using ECommerce.API.DTOs;
 using ECommerce.API.DTOs.Cart;
+using ECommerce.API.DTOs.Categories;
 using ECommerce.API.DTOs.Inventory;
 using ECommerce.API.DTOs.Orders;
 using ECommerce.API.DTOs.Payments;
+using ECommerce.API.DTOs.Products;
 using ECommerce.API.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -157,7 +159,7 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         var token = await RegisterUniqueCustomerAsync(client);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var categoryResponse = await client.PostAsJsonAsync("/api/categories", new Category
+        var categoryResponse = await client.PostAsJsonAsync("/api/categories", new CreateCategoryDto
         {
             CategoryName = "BlockedCategory"
         });
@@ -178,15 +180,15 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         var adminToken = await LoginAsAsync(adminClient, "admin@test.com", "Admin@12345");
         adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
 
-        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new Category
+        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new CreateCategoryDto
         {
             CategoryName = $"Hardware_{Guid.NewGuid():N}"[..24],
             Description = "PC Hardware"
         });
         Assert.Equal(HttpStatusCode.Created, catResp.StatusCode);
-        var category = await catResp.Content.ReadFromJsonAsync<Category>();
+        var category = await catResp.Content.ReadFromJsonAsync<CategoryResponseDto>();
 
-        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new ProductRequestDto
+        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new CreateProductDto
         {
             ProductName = "NVMe SSD 1TB",
             Description = "Fast SSD",
@@ -194,7 +196,7 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
             CategoryId = category!.CategoryId
         });
         Assert.Equal(HttpStatusCode.Created, prodResp.StatusCode);
-        var product = await prodResp.Content.ReadFromJsonAsync<Product>();
+        var product = await prodResp.Content.ReadFromJsonAsync<ProductResponseDto>();
 
         var invResp = await adminClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto
         {
@@ -262,21 +264,21 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         var adminToken = await LoginAsAsync(adminClient, "admin@test.com", "Admin@12345");
         adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
 
-        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new Category
+        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new CreateCategoryDto
         {
             CategoryName = $"Peripherals_{Guid.NewGuid():N}"[..24]
         });
         catResp.EnsureSuccessStatusCode();
-        var category = await catResp.Content.ReadFromJsonAsync<Category>();
+        var category = await catResp.Content.ReadFromJsonAsync<CategoryResponseDto>();
 
-        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new ProductRequestDto
+        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new CreateProductDto
         {
             ProductName = "Mechanical Switch Set",
             Price = 1200m,
             CategoryId = category!.CategoryId
         });
         prodResp.EnsureSuccessStatusCode();
-        var product = await prodResp.Content.ReadFromJsonAsync<Product>();
+        var product = await prodResp.Content.ReadFromJsonAsync<ProductResponseDto>();
 
         var invResp = await adminClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto
         {
