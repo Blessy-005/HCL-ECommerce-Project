@@ -1,0 +1,80 @@
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
+import { vi } from 'vitest';
+import { PaymentComponent } from './payment.component';
+import { PaymentService } from '../../core/services/payment.service';
+
+describe('PaymentComponent', () => {
+  let paymentServiceMock: { createPayment: ReturnType<typeof vi.fn> };
+
+  function configureWithOrderId(orderIdParam: string | null) {
+    paymentServiceMock = { createPayment: vi.fn() };
+
+    return TestBed.configureTestingModule({
+      imports: [PaymentComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        { provide: PaymentService, useValue: paymentServiceMock },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              paramMap: {
+                get: (key: string) => (key === 'orderId' ? orderIdParam : null)
+              }
+            }
+          }
+        }
+      ]
+    }).compileComponents();
+  }
+
+  it('should show error on invalid orderId route param', async () => {
+    await configureWithOrderId('invalid');
+    const fixture = TestBed.createComponent(PaymentComponent);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.errorMessage()).toContain('Invalid order ID');
+  });
+
+  it('should create payment for valid orderId and display details', async () => {
+    await configureWithOrderId('12');
+    paymentServiceMock.createPayment.mockReturnValue(of({
+      paymentId: 7,
+      orderId: 12,
+      amount: 1999,
+      paymentMethod: 'UPI',
+      paymentStatus: 'Pending',
+      paymentDate: null
+    }));
+
+    const fixture = TestBed.createComponent(PaymentComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    component.submitPayment();
+    fixture.detectChanges();
+
+    expect(paymentServiceMock.createPayment).toHaveBeenCalledWith({
+      orderId: 12,
+      paymentMethod: 'UPI'
+    });
+    expect(component.payment()?.paymentId).toBe(7);
+  });
+
+  it('should show conflict message when payment returns 409', async () => {
+    await configureWithOrderId('12');
+    paymentServiceMock.createPayment.mockReturnValue(throwError(() => ({ status: 409 })));
+
+    const fixture = TestBed.createComponent(PaymentComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    component.submitPayment();
+
+    expect(component.errorMessage()).toContain('already have a payment');
+  });
+});

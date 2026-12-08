@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/Backend/">
     <Project Path="Backend/ECommerce.API/ECommerce.API.csproj" />
+    <Project Path="Backend/ECommerce.Tests/ECommerce.Tests.csproj" />
   </Folder>
 </Solution>

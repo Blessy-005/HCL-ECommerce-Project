@@ -5,6 +5,21 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>() ?? ["http://localhost:4200"];
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AngularClient", policy =>
+    {
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
+
+builder.Services.AddProblemDetails();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -21,6 +36,11 @@ builder.Services.AddDbContext<ECommerceDbContext>(options =>
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("JWT Key is missing.");
+
+if (Encoding.UTF8.GetByteCount(jwtKey) < 32)
+{
+    throw new InvalidOperationException("JWT Key must be at least 32 bytes long.");
+}
 
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException("JWT Issuer is missing.");
@@ -57,8 +77,16 @@ if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
+else if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseExceptionHandler();
+}
 
-app.UseHttpsRedirection();
+if (app.Configuration.GetValue<bool>("HttpsRedirection:Enabled"))
+{
+    app.UseHttpsRedirection();
+}
+app.UseCors("AngularClient");
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -74,4 +102,5 @@ app.MapGet("/api/health/db", async (ECommerceDbContext db) =>
         : Results.Problem("Database connection failed.");
 });
 
-app.Run();
+await app.RunAsync();
+

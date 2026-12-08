@@ -1,0 +1,45 @@
+import { Component, inject } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../core/services/auth.service';
+import { NavbarComponent } from '../../shared/components/navbar.component';
+
+@Component({
+  selector: 'app-home',
+  standalone: true,
+  imports: [RouterLink, NavbarComponent],
+  template: `
+    <app-navbar />
+
+    <main class="auth-page auth-page-with-nav">
+      <section class="auth-card home-card">
+        <h1>Welcome to E-Commerce</h1>
+
+        @if (auth.currentUser; as user) {
+          <p class="subtitle">You are successfully logged in.</p>
+          <div class="user-details">
+            <p><strong>Name:</strong> {{ user.fullName }}</p>
+            <p><strong>Email:</strong> {{ user.email }}</p>
+            <p><strong>Role:</strong> {{ user.role }}</p>
+          </div>
+          <a class="action-link" routerLink="/products">Explore Products</a>
+          <a class="action-link secondary-link" routerLink="/orders">View My Orders</a>
+          <button type="button" class="danger-button" (click)="logout()">Logout</button>
+        } @else {
+          <p class="subtitle">Browse curated products, manage your cart, and track orders.</p>
+          <a class="action-link" routerLink="/products">Explore Products</a>
+          <a class="action-link secondary-link" routerLink="/login">Login</a>
+          <a class="action-link secondary-link" routerLink="/register">Create Account</a>
+        }
+      </section>
+    </main>
+  `
+})
+export class HomeComponent {
+  auth = inject(AuthService);
+  private router = inject(Router);
+
+  logout(): void {
+    this.auth.logout();
+    void this.router.navigate(['/login']);
+  }
+}

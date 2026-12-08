@@ -102,6 +102,13 @@ public class ProductsController : ControllerBase
         if (product == null)
             return NotFound();
 
+        var isReferenced = await _context.OrderItems.AnyAsync(oi => oi.ProductId == id)
+            || await _context.CartItems.AnyAsync(ci => ci.ProductId == id)
+            || await _context.Inventories.AnyAsync(i => i.ProductId == id);
+
+        if (isReferenced)
+            return Conflict("Cannot delete product because it is referenced by inventory, carts, or orders.");
+
         _context.Products.Remove(product);
         await _context.SaveChangesAsync();
 

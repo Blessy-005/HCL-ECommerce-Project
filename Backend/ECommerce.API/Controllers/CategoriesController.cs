@@ -39,6 +39,14 @@ public class CategoriesController : ControllerBase
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<Category>> CreateCategory(Category category)
     {
+        var trimmedName = category.CategoryName.Trim();
+        var duplicateExists = await _context.Categories
+            .AnyAsync(c => c.CategoryName.ToLower() == trimmedName.ToLower());
+
+        if (duplicateExists)
+            return Conflict("Category already exists.");
+
+        category.CategoryName = trimmedName;
         _context.Categories.Add(category);
         await _context.SaveChangesAsync();
 
@@ -78,6 +86,12 @@ public class CategoriesController : ControllerBase
 
         if (category == null)
             return NotFound();
+
+        var hasProducts = await _context.Products
+            .AnyAsync(p => p.CategoryId == id);
+
+        if (hasProducts)
+            return Conflict("Cannot delete category while products are assigned to it.");
 
         _context.Categories.Remove(category);
         await _context.SaveChangesAsync();

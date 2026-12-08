@@ -63,7 +63,7 @@ public class OrdersController : ControllerBase
             .ThenInclude(ci => ci.Product)
             .FirstOrDefaultAsync(c => c.UserId == userId.Value);
 
-        if (cart == null || !cart.CartItems.Any())
+        if (cart == null || cart.CartItems.Count == 0)
             return BadRequest("Your cart is empty.");
 
         await using var transaction =
@@ -89,6 +89,8 @@ public class OrdersController : ControllerBase
                 var inventory = await _context.Inventories
                     .AsNoTracking()
                     .FirstOrDefaultAsync(i => i.ProductId == item.ProductId);
+
+                await transaction.RollbackAsync();
 
                 if (inventory == null)
                     return Conflict(
@@ -214,7 +216,10 @@ public class OrdersController : ControllerBase
                 .SetProperty(o => o.Status, "Cancelled"));
 
         if (affectedOrders == 0)
+        {
+            await transaction.RollbackAsync();
             return Conflict("This order has already been processed.");
+        }
 
         // Restore stock for every item in the cancelled order.
         foreach (var item in order.OrderItems)
@@ -230,9 +235,12 @@ public class OrdersController : ControllerBase
                         DateTime.UtcNow));
 
             if (affectedInventory == 0)
+            {
+                await transaction.RollbackAsync();
                 return Conflict(
                     $"Could not restore inventory for {item.Product.ProductName}. " +
                     "Please contact an administrator.");
+            }
         }
 
         await transaction.CommitAsync();

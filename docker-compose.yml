@@ -1,0 +1,46 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Backend/ECommerce.API/Dockerfile
+    container_name: ecommerce-api
+    ports:
+      - "${API_PORT:-5006}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
+      ConnectionStrings__DefaultConnection: "${DB_CONNECTION_STRING:-}"
+      Jwt__Key: "${JWT_KEY:-}"
+      Jwt__Issuer: "${JWT_ISSUER:-ECommerce.API}"
+      Jwt__Audience: "${JWT_AUDIENCE:-ECommerce.Client}"
+      Cors__AllowedOrigins__0: "${CORS_ALLOWED_ORIGIN:-http://localhost:4200}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Frontend/ecommerce-ui/Dockerfile
+    container_name: ecommerce-web
+    ports:
+      - "${WEB_PORT:-4200}:8080"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: ecommerce-sqlserver
+    profiles:
+      - with-db
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-}"
+    ports:
+      - "${SQL_PORT:-1433}:1433"
+    volumes:
+      - ecommerce_sqlserver_data:/var/opt/mssql
+    restart: unless-stopped
+
+volumes:
+  ecommerce_sqlserver_data:

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.angular/
+**/TestResults/
+**/coverage/
+**/.git/
+**/.vs/
+.sonarqube/
+.env
+*.user
+*.suo
