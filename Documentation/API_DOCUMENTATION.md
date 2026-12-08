@@ -32,11 +32,11 @@ Authenticates a user and returns a signed JWT (2-hour expiry) with `NameIdentifi
 
 | Method | Route | Role | Description | Responses |
 |---|---|---|---|---|
-| `GET` | `/api/categories` | Any authenticated | Lists all categories | `200 OK`, `401` |
-| `GET` | `/api/categories/{id}` | Any authenticated | Gets category by ID | `200 OK`, `401`, `404` |
-| `POST` | `/api/categories` | `Admin` | Creates a category (blocks duplicate names) | `201 Created`, `400`, `401`, `403`, `409` |
-| `PUT` | `/api/categories/{id}` | `Admin` | Updates a category | `204 No Content`, `400`, `401`, `403`, `404` |
-| `DELETE` | `/api/categories/{id}` | `Admin` | Deletes category if no products reference it | `204 No Content`, `401`, `403`, `404`, `409` |
+| `GET` | `/api/categories` | Any authenticated | Lists all categories (`CategoryResponseDto[]`) | `200 OK`, `401` |
+| `GET` | `/api/categories/{id}` | Any authenticated | Gets category by ID (`CategoryResponseDto`) | `200 OK`, `400`, `401`, `404` |
+| `POST` | `/api/categories` | `Admin` | Creates a category (`CreateCategoryDto`, blocks duplicate names) | `201 Created`, `400`, `401`, `403`, `409` |
+| `PUT` | `/api/categories/{id}` | `Admin` | Updates a category (`UpdateCategoryDto`) | `204 No Content`, `400`, `401`, `403`, `404`, `409` |
+| `DELETE` | `/api/categories/{id}` | `Admin` | Deletes category if no products reference it | `204 No Content`, `400`, `401`, `403`, `404`, `409` |
 
 ---
 
@@ -44,11 +44,11 @@ Authenticates a user and returns a signed JWT (2-hour expiry) with `NameIdentifi
 
 | Method | Route | Role | Description | Responses |
 |---|---|---|---|---|
-| `GET` | `/api/products` | Any authenticated | Lists all products with `Category` | `200 OK`, `401` |
-| `GET` | `/api/products/{id}` | Any authenticated | Gets product by ID with `Category` | `200 OK`, `401`, `404` |
-| `POST` | `/api/products` | `Admin` | Creates a product (`ProductRequestDto`) | `201 Created`, `400`, `401`, `403` |
-| `PUT` | `/api/products/{id}` | `Admin` | Updates a product (`ProductRequestDto`) | `204 No Content`, `400`, `401`, `403`, `404` |
-| `DELETE` | `/api/products/{id}` | `Admin` | Deletes product if unreferenced by inventory, carts, or orders | `204 No Content`, `401`, `403`, `404`, `409` |
+| `GET` | `/api/products` | Any authenticated | Lists all products (`ProductResponseDto[]` with `CategoryName`) | `200 OK`, `401` |
+| `GET` | `/api/products/{id}` | Any authenticated | Gets product by ID (`ProductResponseDto` with `CategoryName`) | `200 OK`, `400`, `401`, `404` |
+| `POST` | `/api/products` | `Admin` | Creates a product (`CreateProductDto`, `Price > 0`) | `201 Created`, `400`, `401`, `403` |
+| `PUT` | `/api/products/{id}` | `Admin` | Updates a product (`UpdateProductDto`, `Price > 0`) | `204 No Content`, `400`, `401`, `403`, `404` |
+| `DELETE` | `/api/products/{id}` | `Admin` | Deletes product if unreferenced by inventory, carts, or orders | `204 No Content`, `400`, `401`, `403`, `404`, `409` |
 
 ---
 
