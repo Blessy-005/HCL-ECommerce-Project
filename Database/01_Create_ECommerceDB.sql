@@ -27,7 +27,8 @@ CREATE TABLE Users (
 CREATE TABLE Categories (
     CategoryId INT IDENTITY(1,1) PRIMARY KEY,
     CategoryName NVARCHAR(100) NOT NULL UNIQUE,
-    Description NVARCHAR(500) NULL
+    Description NVARCHAR(500) NULL,
+    IsActive BIT NOT NULL CONSTRAINT DF_Categories_IsActive DEFAULT (1)
 );
 
 -- 4. Products
@@ -35,8 +36,9 @@ CREATE TABLE Products (
     ProductId INT IDENTITY(1,1) PRIMARY KEY,
     ProductName NVARCHAR(150) NOT NULL,
     Description NVARCHAR(1000) NULL,
-    Price DECIMAL(10,2) NOT NULL CHECK (Price >= 0),
+    Price DECIMAL(10,2) NOT NULL CONSTRAINT CK_Products_Price_Positive CHECK (Price > 0),
     CategoryId INT NOT NULL,
+    IsActive BIT NOT NULL CONSTRAINT DF_Products_IsActive DEFAULT (1),
     CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT FK_Products_Categories
         FOREIGN KEY (CategoryId) REFERENCES Categories(CategoryId)
