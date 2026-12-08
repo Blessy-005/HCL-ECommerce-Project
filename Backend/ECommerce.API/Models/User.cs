@@ -23,6 +23,9 @@ public partial class User
 
     public int RoleId { get; set; }
 
+    [StringLength(20)]
+    public string AccountStatus { get; set; } = "Active";
+
     public DateTime CreatedAt { get; set; }
 
     [InverseProperty("User")]

@@ -1,15 +1,17 @@
-﻿using ECommerce.API.Controllers;
+﻿using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using ECommerce.API.Controllers;
 using ECommerce.API.Data;
 using ECommerce.API.DTOs;
 using ECommerce.API.Models;
+using ECommerce.API.Repositories;
+using ECommerce.API.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using Xunit;
 
 namespace ECommerce.Tests;
 
@@ -52,7 +54,10 @@ public class AuthControllerTests : IDisposable
             .AddInMemoryCollection(settings)
             .Build();
 
-        _controller = new AuthController(_context, configuration);
+        var userRepository = new UserRepository(_context);
+        var jwtService = new JwtService(configuration);
+        var authService = new AuthService(userRepository, jwtService, new PasswordHasher<User>());
+        _controller = new AuthController(authService);
     }
 
     [Fact]
@@ -77,10 +82,12 @@ public class AuthControllerTests : IDisposable
         Assert.NotNull(savedUser);
         Assert.Equal("Test Customer", savedUser.FullName);
         Assert.Equal("Customer", savedUser.Role.RoleName);
+        Assert.Equal("Active", savedUser.AccountStatus);
         Assert.NotEqual("Password@123", savedUser.PasswordHash);
 
         Assert.Equal("test@example.com", authResponse.Email);
         Assert.Equal("Customer", authResponse.Role);
+        Assert.Equal("Active", authResponse.AccountStatus);
         Assert.False(string.IsNullOrWhiteSpace(authResponse.Token));
     }
 
@@ -96,6 +103,7 @@ public class AuthControllerTests : IDisposable
             Email = "existing@example.com",
             PasswordHash = "existing-hash",
             RoleId = role.RoleId,
+            AccountStatus = "Active",
             CreatedAt = DateTime.UtcNow
         };
 
@@ -148,12 +156,12 @@ public class AuthControllerTests : IDisposable
             FullName = "Login Customer",
             Email = "login@example.com",
             RoleId = role.RoleId,
+            AccountStatus = "Active",
             CreatedAt = DateTime.UtcNow
         };
 
         var hasher = new PasswordHasher<User>();
-        user.PasswordHash = hasher.HashPassword(
-            user, "Password@123");
+        user.PasswordHash = hasher.HashPassword(user, "Password@123");
 
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
@@ -192,12 +200,12 @@ public class AuthControllerTests : IDisposable
             FullName = "Login Customer",
             Email = "login@example.com",
             RoleId = role.RoleId,
+            AccountStatus = "Active",
             CreatedAt = DateTime.UtcNow
         };
 
         var hasher = new PasswordHasher<User>();
-        user.PasswordHash = hasher.HashPassword(
-            user, "Password@123");
+        user.PasswordHash = hasher.HashPassword(user, "Password@123");
 
         _context.Users.Add(user);
         await _context.SaveChangesAsync();
@@ -225,6 +233,70 @@ public class AuthControllerTests : IDisposable
         var result = await _controller.Login(request);
 
         Assert.IsType<UnauthorizedObjectResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task Login_InactiveAccount_ShouldReturnForbidden()
+    {
+        var role = await _context.Roles.FirstAsync(r => r.RoleName == "Customer");
+        var user = new User
+        {
+            FullName = "Inactive Customer",
+            Email = "inactive@example.com",
+            RoleId = role.RoleId,
+            AccountStatus = "Inactive",
+            CreatedAt = DateTime.UtcNow
+        };
+        var hasher = new PasswordHasher<User>();
+        user.PasswordHash = hasher.HashPassword(user, "Password@123");
+        _context.Users.Add(user);
+        await _context.SaveChangesAsync();
+
+        var result = await _controller.Login(new LoginRequestDto
+        {
+            Email = "inactive@example.com",
+            Password = "Password@123"
+        });
+
+        var statusResult = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(403, statusResult.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetCurrentUser_Authenticated_ShouldReturnUserWithoutPasswordHash()
+    {
+        var role = await _context.Roles.FirstAsync(r => r.RoleName == "Customer");
+        var user = new User
+        {
+            FullName = "Profile Customer",
+            Email = "profile@example.com",
+            PasswordHash = "hashed-secret",
+            RoleId = role.RoleId,
+            AccountStatus = "Active",
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.Users.Add(user);
+        await _context.SaveChangesAsync();
+
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, user.UserId.ToString()),
+                    new Claim(ClaimTypes.Role, "Customer")
+                }, "TestAuth"))
+            }
+        };
+
+        var result = await _controller.GetCurrentUser();
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var dto = Assert.IsType<UserResponseDto>(okResult.Value);
+        Assert.Equal("profile@example.com", dto.Email);
+        Assert.Equal("Customer", dto.Role);
+        Assert.Equal("Active", dto.AccountStatus);
     }
 
     public void Dispose()

@@ -6,8 +6,11 @@ public enum ServiceStatus
     Created,
     NoContent,
     BadRequest,
+    Unauthorized,
+    Forbidden,
     NotFound,
-    Conflict
+    Conflict,
+    InternalError
 }
 
 public sealed class ServiceResult<T>
@@ -27,6 +30,9 @@ public sealed class ServiceResult<T>
     public static ServiceResult<T> Created(T data) => new(ServiceStatus.Created, data, null);
     public static ServiceResult<T> NoContent() => new(ServiceStatus.NoContent, default, null);
     public static ServiceResult<T> BadRequest(string errorMessage) => new(ServiceStatus.BadRequest, default, errorMessage);
+    public static ServiceResult<T> Unauthorized(string errorMessage) => new(ServiceStatus.Unauthorized, default, errorMessage);
+    public static ServiceResult<T> Forbidden(string errorMessage) => new(ServiceStatus.Forbidden, default, errorMessage);
     public static ServiceResult<T> NotFound(string errorMessage) => new(ServiceStatus.NotFound, default, errorMessage);
     public static ServiceResult<T> Conflict(string errorMessage) => new(ServiceStatus.Conflict, default, errorMessage);
+    public static ServiceResult<T> InternalError(string errorMessage) => new(ServiceStatus.InternalError, default, errorMessage);
 }

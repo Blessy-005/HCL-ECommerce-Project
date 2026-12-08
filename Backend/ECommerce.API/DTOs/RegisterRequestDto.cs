@@ -15,5 +15,7 @@ public class RegisterRequestDto
 
     [Required]
     [MinLength(8)]
+    [RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,100}$",
+        ErrorMessage = "Password must be 8-100 characters and include uppercase, lowercase, and a number.")]
     public string Password { get; set; } = string.Empty;
 }

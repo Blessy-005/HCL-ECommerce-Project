@@ -134,6 +134,7 @@ public partial class ECommerceDbContext : DbContext
         {
             entity.HasKey(e => e.UserId).HasName("PK__Users__1788CC4CB8ED7DC6");
 
+            entity.Property(e => e.AccountStatus).HasDefaultValue("Active");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("(sysdatetime())");
 
             entity.HasOne(d => d.Role).WithMany(p => p.Users)
