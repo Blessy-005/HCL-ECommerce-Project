@@ -18,6 +18,9 @@ CREATE TABLE Users (
     Email NVARCHAR(150) NOT NULL UNIQUE,
     PasswordHash NVARCHAR(255) NOT NULL,
     RoleId INT NOT NULL,
+    AccountStatus NVARCHAR(20) NOT NULL
+        CONSTRAINT DF_Users_AccountStatus DEFAULT ('Active')
+        CONSTRAINT CK_Users_AccountStatus CHECK (AccountStatus IN ('Active', 'Inactive')),
     CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT FK_Users_Roles
         FOREIGN KEY (RoleId) REFERENCES Roles(RoleId)
