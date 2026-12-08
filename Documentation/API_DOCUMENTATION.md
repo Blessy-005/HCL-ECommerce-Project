@@ -22,9 +22,13 @@ Creates a `Customer` account, hashes the password using `PasswordHasher<User>`, 
 - **Responses:** `200 OK` (`AuthResponseDto`), `400 Bad Request`, `409 Conflict` (duplicate email)
 
 ### `POST /api/auth/login` (Public)
-Authenticates a user and returns a signed JWT (2-hour expiry) with `NameIdentifier`, `Name`, `Email`, and `Role` claims.
+Authenticates a user and returns a signed JWT (2-hour expiry) with `Sub`, `Jti`, `NameIdentifier`, `Name`, `Email`, and `Role` claims.
 - **Request Body:** `{ "email": "string", "password": "string" }`
-- **Responses:** `200 OK` (`AuthResponseDto`), `401 Unauthorized`
+- **Responses:** `200 OK` (`AuthResponseDto`), `400 Bad Request`, `401 Unauthorized`, `403 Forbidden` (inactive account)
+
+### `GET /api/auth/me` (`[Authorize]`)
+Returns the currently authenticated user's profile (`UserResponseDto`) without exposing `PasswordHash`.
+- **Responses:** `200 OK` (`UserResponseDto`), `401 Unauthorized`, `404 Not Found`
 
 ---
 

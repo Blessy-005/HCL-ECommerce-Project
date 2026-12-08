@@ -69,7 +69,8 @@ npx ng test --watch=false
 
 ## Documentation Index
 
-- [Day 2 Implementation Guide](Documentation/DAY2_IMPLEMENTATION_GUIDE.md)
+- [Day 3 Implementation Guide (Auth & RBAC)](Documentation/DAY3_IMPLEMENTATION_GUIDE.md)
+- [Day 2 Implementation Guide (Categories & Products)](Documentation/DAY2_IMPLEMENTATION_GUIDE.md)
 - [Project Setup Guide](Documentation/PROJECT_SETUP.md)
 - [Project Architecture](Documentation/PROJECT_ARCHITECTURE.md)
 - [Database Documentation](Documentation/DATABASE_DOCUMENTATION.md)

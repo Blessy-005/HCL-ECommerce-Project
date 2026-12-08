@@ -26,7 +26,7 @@ Categories (1) ──────< Products
 | Table | Primary Key | Unique Constraints | Foreign Keys | Key Check / Default Constraints |
 |---|---|---|---|---|
 | `Roles` | `RoleId` | `RoleName` | — | Seeded with `Admin` and `Customer` |
-| `Users` | `UserId` | `Email` | `RoleId -> Roles(RoleId)` | `CreatedAt` default `SYSDATETIME()` |
+| `Users` | `UserId` | `Email` | `RoleId -> Roles(RoleId)` | `AccountStatus NVARCHAR(20) DEFAULT ('Active') CHECK (AccountStatus IN ('Active', 'Inactive'))`, `CreatedAt` default `SYSDATETIME()` |
 | `Categories` | `CategoryId` | `CategoryName` | — | `CategoryName NVARCHAR(100) NOT NULL`, `IsActive BIT NOT NULL DEFAULT (1)` |
 | `Products` | `ProductId` | — | `CategoryId -> Categories(CategoryId)` | `Price DECIMAL(10,2) CHECK (Price > 0)`, `IsActive BIT NOT NULL DEFAULT (1)`, `CreatedAt` default `SYSDATETIME()` |
 | `Carts` | `CartId` | `UserId` (1 cart per user) | `UserId -> Users(UserId)` | `CreatedAt` default `SYSDATETIME()` |
