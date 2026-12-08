@@ -19,6 +19,10 @@ import { AuthService } from '../../core/services/auth.service';
 
         @if (auth.currentUser; as user) {
           <a routerLink="/orders" routerLinkActive="active">My Orders</a>
+          @if (user.role === 'Admin') {
+            <a routerLink="/admin/categories" routerLinkActive="active">Categories</a>
+            <a routerLink="/admin/products" routerLinkActive="active">Manage Products</a>
+          }
           <span class="nav-user" title="Signed in account">{{ user.fullName }}</span>
           <button class="nav-logout" type="button" (click)="logout()">Logout</button>
         } @else {

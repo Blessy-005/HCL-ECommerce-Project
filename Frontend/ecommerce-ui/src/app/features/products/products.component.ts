@@ -1,5 +1,6 @@
 ﻿import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { ProductService } from '../../core/services/product.service';
 import { CartService } from '../../core/services/cart.service';
 import { Product } from '../../core/models/product.model';
@@ -8,7 +9,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 @Component({
   selector: 'app-products',
   standalone: true,
-  imports: [CommonModule, NavbarComponent],
+  imports: [CommonModule, RouterLink, NavbarComponent],
   template: `
     <app-navbar />
 
@@ -78,10 +79,14 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 
                 <div class="product-info">
                   <p class="product-category">
-                    {{ product.category?.categoryName || 'General' }}
+                    {{ product.categoryName || product.category?.categoryName || 'General' }}
                   </p>
 
-                  <h2>{{ product.productName }}</h2>
+                  <h2>
+                    <a [routerLink]="['/products', product.productId]" class="product-title-link">
+                      {{ product.productName }}
+                    </a>
+                  </h2>
 
                   <p class="product-description">
                     {{ product.description || 'Discover this product from our store.' }}
@@ -89,12 +94,17 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 
                   <div class="product-bottom">
                     <strong>&#8377;{{ product.price | number:'1.2-2' }}</strong>
-                    <button
-                      type="button"
-                      [disabled]="addingProductId() === product.productId"
-                      (click)="addToCart(product.productId)">
-                      {{ addingProductId() === product.productId ? 'Adding...' : 'Add to Cart' }}
-                    </button>
+                    <div class="product-card-actions">
+                      <a [routerLink]="['/products', product.productId]" class="details-link">
+                        Details
+                      </a>
+                      <button
+                        type="button"
+                        [disabled]="addingProductId() === product.productId"
+                        (click)="addToCart(product.productId)">
+                        {{ addingProductId() === product.productId ? 'Adding...' : 'Add to Cart' }}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -120,7 +130,7 @@ export class ProductsComponent implements OnInit {
 
   categories = computed(() => {
     const names = this.products()
-      .map(p => p.category?.categoryName || 'General')
+      .map(p => p.categoryName || p.category?.categoryName || 'General')
       .filter((value, index, arr) => arr.indexOf(value) === index);
     return names.sort((a, b) => a.localeCompare(b));
   });
@@ -130,7 +140,7 @@ export class ProductsComponent implements OnInit {
     const category = this.selectedCategory();
 
     return this.products().filter(product => {
-      const catName = product.category?.categoryName || 'General';
+      const catName = product.categoryName || product.category?.categoryName || 'General';
       const matchesCategory = !category || catName === category;
       const matchesSearch =
         !term ||
