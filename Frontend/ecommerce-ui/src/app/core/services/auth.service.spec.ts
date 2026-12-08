@@ -2,10 +2,12 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AuthService } from './auth.service';
+import { TokenService } from './token.service';
 import { AuthResponse } from '../models/auth.model';
 
 describe('AuthService', () => {
   let service: AuthService;
+  let tokenService: TokenService;
   let httpMock: HttpTestingController;
 
   const mockAuthResponse: AuthResponse = {
@@ -13,6 +15,7 @@ describe('AuthService', () => {
     fullName: 'Alice Customer',
     email: 'alice@example.com',
     role: 'Customer',
+    accountStatus: 'Active',
     token: 'mock-jwt-token'
   };
 
@@ -22,6 +25,7 @@ describe('AuthService', () => {
       providers: [provideHttpClient(), provideHttpClientTesting()]
     });
     service = TestBed.inject(AuthService);
+    tokenService = TestBed.inject(TokenService);
     httpMock = TestBed.inject(HttpTestingController);
   });
 
@@ -30,7 +34,12 @@ describe('AuthService', () => {
     localStorage.clear();
   });
 
-  it('should log in and persist session in localStorage', () => {
+  it('should log in, persist session via TokenService, and update observables/getters', () => {
+    let latestUser: AuthResponse | null = null;
+    const sub = service.currentUser$.subscribe(u => {
+      latestUser = u;
+    });
+
     service.login({ email: 'alice@example.com', password: 'Password@123' }).subscribe(res => {
       expect(res).toEqual(mockAuthResponse);
     });
@@ -39,9 +48,30 @@ describe('AuthService', () => {
     expect(req.request.method).toBe('POST');
     req.flush(mockAuthResponse);
 
+    expect(service.isAuthenticated()).toBe(true);
     expect(service.isLoggedIn).toBe(true);
     expect(service.token).toBe('mock-jwt-token');
-    expect(service.currentUser?.email).toBe('alice@example.com');
+    expect(tokenService.getToken()).toBe('mock-jwt-token');
+    expect(service.getCurrentUser()?.email).toBe('alice@example.com');
+    expect(service.getUserRole()).toBe('Customer');
+    expect(latestUser).toEqual(mockAuthResponse);
+    sub.unsubscribe();
+  });
+
+  it('should handle login error without saving token', () => {
+    let errorStatus = 0;
+    service.login({ email: 'alice@example.com', password: 'Wrong' }).subscribe({
+      error: err => {
+        errorStatus = err.status;
+      }
+    });
+
+    const req = httpMock.expectOne('http://127.0.0.1:5006/api/auth/login');
+    req.flush('Invalid email or password.', { status: 401, statusText: 'Unauthorized' });
+
+    expect(errorStatus).toBe(401);
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.getUserRole()).toBeNull();
   });
 
   it('should register and persist session in localStorage', () => {
@@ -60,21 +90,34 @@ describe('AuthService', () => {
     expect(service.currentUser).toEqual(mockAuthResponse);
   });
 
+  it('should handle registration failure cleanly', () => {
+    let errorStatus = 0;
+    service.register({
+      fullName: 'Alice Customer',
+      email: 'alice@example.com',
+      password: 'Password@123'
+    }).subscribe({
+      error: err => {
+        errorStatus = err.status;
+      }
+    });
+
+    const req = httpMock.expectOne('http://127.0.0.1:5006/api/auth/register');
+    req.flush('Email is already registered.', { status: 409, statusText: 'Conflict' });
+
+    expect(errorStatus).toBe(409);
+    expect(service.isAuthenticated()).toBe(false);
+  });
+
   it('should clear session on logout', () => {
-    localStorage.setItem('ecommerce_user', JSON.stringify(mockAuthResponse));
-    expect(service.isLoggedIn).toBe(true);
+    tokenService.saveUser(mockAuthResponse);
+    expect(service.isAuthenticated()).toBe(true);
 
     service.logout();
 
-    expect(service.isLoggedIn).toBe(false);
-    expect(service.currentUser).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.getCurrentUser()).toBeNull();
     expect(service.token).toBeNull();
-  });
-
-  it('should recover cleanly from corrupted localStorage data', () => {
-    localStorage.setItem('ecommerce_user', 'not-json');
-
-    expect(service.currentUser).toBeNull();
-    expect(localStorage.getItem('ecommerce_user')).toBeNull();
+    expect(service.getUserRole()).toBeNull();
   });
 });

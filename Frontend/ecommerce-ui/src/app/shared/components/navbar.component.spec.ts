@@ -50,6 +50,7 @@ describe('NavbarComponent', () => {
     expect(text).toContain('Alice Customer');
     expect(text).toContain('My Orders');
     expect(text).toContain('Logout');
+    expect(text).not.toContain('Manage Products');
 
     const auth = TestBed.inject(AuthService);
     const router = TestBed.inject(Router);
@@ -58,5 +59,27 @@ describe('NavbarComponent', () => {
     fixture.componentInstance.logout();
     expect(auth.isLoggedIn).toBe(false);
     expect(navSpy).toHaveBeenCalledWith(['/login']);
+  });
+
+  it('should show Admin navigation links when logged in as Admin', async () => {
+    localStorage.setItem('ecommerce_user', JSON.stringify({
+      userId: 9,
+      fullName: 'Store Admin',
+      email: 'admin@example.com',
+      role: 'Admin',
+      token: 'jwt-admin-token'
+    }));
+
+    await TestBed.configureTestingModule({
+      imports: [NavbarComponent],
+      providers: [provideRouter([]), provideHttpClient()]
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(NavbarComponent);
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Categories');
+    expect(text).toContain('Manage Products');
   });
 });
