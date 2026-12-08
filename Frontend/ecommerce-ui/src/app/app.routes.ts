@@ -11,21 +11,67 @@ import { CartComponent } from './features/cart/cart.component';
 import { OrderConfirmationComponent } from './features/orders/order-confirmation.component';
 import { MyOrdersComponent } from './features/orders/my-orders.component';
 import { PaymentComponent } from './features/payments/payment.component';
+import { authGuard } from './core/guards/auth.guard';
+import { roleGuard } from './core/guards/role.guard';
 
 export const routes: Routes = [
   { path: '', component: HomeComponent },
   { path: 'login', component: LoginComponent },
   { path: 'register', component: RegisterComponent },
-  { path: 'products', component: ProductsComponent },
-  { path: 'products/:id', component: ProductDetailsComponent },
+  {
+    path: 'products',
+    component: ProductsComponent,
+    canActivate: [authGuard]
+  },
+  {
+    path: 'products/:id',
+    component: ProductDetailsComponent,
+    canActivate: [authGuard]
+  },
   { path: 'categories', redirectTo: 'admin/categories', pathMatch: 'full' },
-  { path: 'admin/categories', component: CategoriesComponent },
-  { path: 'admin/products', component: AdminProductsComponent },
-  { path: 'admin/products/new', component: ProductFormComponent },
-  { path: 'admin/products/edit/:id', component: ProductFormComponent },
-  { path: 'cart', component: CartComponent },
-  { path: 'orders', component: MyOrdersComponent },
-  { path: 'order-confirmation/:id', component: OrderConfirmationComponent },
-  { path: 'payment/:orderId', component: PaymentComponent },
+  {
+    path: 'admin/categories',
+    component: CategoriesComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Admin'] }
+  },
+  {
+    path: 'admin/products',
+    component: AdminProductsComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Admin'] }
+  },
+  {
+    path: 'admin/products/new',
+    component: ProductFormComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Admin'] }
+  },
+  {
+    path: 'admin/products/edit/:id',
+    component: ProductFormComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Admin'] }
+  },
+  {
+    path: 'cart',
+    component: CartComponent,
+    canActivate: [authGuard]
+  },
+  {
+    path: 'orders',
+    component: MyOrdersComponent,
+    canActivate: [authGuard]
+  },
+  {
+    path: 'order-confirmation/:id',
+    component: OrderConfirmationComponent,
+    canActivate: [authGuard]
+  },
+  {
+    path: 'payment/:orderId',
+    component: PaymentComponent,
+    canActivate: [authGuard]
+  },
   { path: '**', redirectTo: '' }
 ];

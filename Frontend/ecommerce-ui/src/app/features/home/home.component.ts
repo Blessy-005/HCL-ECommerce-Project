@@ -15,19 +15,23 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
         <h1>Welcome to E-Commerce</h1>
 
         @if (auth.currentUser; as user) {
-          <p class="subtitle">You are successfully logged in.</p>
+          <p class="subtitle">You are signed in to your {{ user.role }} portal.</p>
           <div class="user-details">
             <p><strong>Name:</strong> {{ user.fullName }}</p>
             <p><strong>Email:</strong> {{ user.email }}</p>
             <p><strong>Role:</strong> {{ user.role }}</p>
           </div>
-          <a class="action-link" routerLink="/products">Explore Products</a>
-          <a class="action-link secondary-link" routerLink="/orders">View My Orders</a>
+          @if (user.role === 'Admin') {
+            <a class="action-link" routerLink="/admin/products">Open Admin Portal</a>
+            <a class="action-link secondary-link" routerLink="/admin/categories">Manage Categories</a>
+          } @else {
+            <a class="action-link" routerLink="/products">Explore Products</a>
+            <a class="action-link secondary-link" routerLink="/orders">View My Orders</a>
+          }
           <button type="button" class="danger-button" (click)="logout()">Logout</button>
         } @else {
           <p class="subtitle">Browse curated products, manage your cart, and track orders.</p>
-          <a class="action-link" routerLink="/products">Explore Products</a>
-          <a class="action-link secondary-link" routerLink="/login">Login</a>
+          <a class="action-link" routerLink="/login">Login</a>
           <a class="action-link secondary-link" routerLink="/register">Create Account</a>
         }
       </section>

@@ -14,16 +14,18 @@ import { AuthService } from '../../core/services/auth.service';
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
           Home
         </a>
-        <a routerLink="/products" routerLinkActive="active">Products</a>
-        <a routerLink="/cart" routerLinkActive="active">Cart</a>
 
-        @if (auth.currentUser; as user) {
+        @if (auth.isAuthenticated() && auth.currentUser; as user) {
+          <a routerLink="/products" routerLinkActive="active">Products</a>
+          <a routerLink="/cart" routerLinkActive="active">Cart</a>
           <a routerLink="/orders" routerLinkActive="active">My Orders</a>
           @if (user.role === 'Admin') {
             <a routerLink="/admin/categories" routerLinkActive="active">Categories</a>
             <a routerLink="/admin/products" routerLinkActive="active">Manage Products</a>
           }
-          <span class="nav-user" title="Signed in account">{{ user.fullName }}</span>
+          <span class="nav-user" title="Signed in account">
+            {{ user.fullName }} ({{ user.role }})
+          </span>
           <button class="nav-logout" type="button" (click)="logout()">Logout</button>
         } @else {
           <a routerLink="/login" routerLinkActive="active">Login</a>

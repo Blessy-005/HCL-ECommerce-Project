@@ -1,14 +1,21 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { BehaviorSubject, Observable, tap } from 'rxjs';
 import { AuthResponse, LoginRequest, RegisterRequest } from '../models/auth.model';
 import { environment } from '../../../environments/environment';
+import { TokenService } from './token.service';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private http = inject(HttpClient);
+  private tokenService = inject(TokenService);
   private readonly apiUrl = `${environment.apiUrl}/auth`;
 
-  constructor(private http: HttpClient) {}
+  private currentUserSubject = new BehaviorSubject<AuthResponse | null>(
+    this.tokenService.getUser()
+  );
+
+  currentUser$ = this.currentUserSubject.asObservable();
 
   login(request: LoginRequest): Observable<AuthResponse> {
     return this.http.post<AuthResponse>(`${this.apiUrl}/login`, request)
@@ -21,30 +28,40 @@ export class AuthService {
   }
 
   private saveSession(response: AuthResponse): void {
-    localStorage.setItem('ecommerce_user', JSON.stringify(response));
+    this.tokenService.saveUser(response);
+    this.currentUserSubject.next(response);
   }
 
   get currentUser(): AuthResponse | null {
-    const savedUser = localStorage.getItem('ecommerce_user');
-    if (!savedUser) return null;
-
-    try {
-      return JSON.parse(savedUser) as AuthResponse;
-    } catch {
-      localStorage.removeItem('ecommerce_user');
-      return null;
+    const stored = this.tokenService.getUser();
+    if (stored !== this.currentUserSubject.value && stored?.token !== this.currentUserSubject.value?.token) {
+      this.currentUserSubject.next(stored);
     }
+    return stored;
+  }
+
+  getCurrentUser(): AuthResponse | null {
+    return this.currentUser;
   }
 
   get token(): string | null {
-    return this.currentUser?.token ?? null;
+    return this.tokenService.getToken();
   }
 
   get isLoggedIn(): boolean {
-    return !!this.token;
+    return this.isAuthenticated();
+  }
+
+  isAuthenticated(): boolean {
+    return this.tokenService.hasToken();
+  }
+
+  getUserRole(): string | null {
+    return this.currentUser?.role ?? null;
   }
 
   logout(): void {
-    localStorage.removeItem('ecommerce_user');
+    this.tokenService.clear();
+    this.currentUserSubject.next(null);
   }
 }

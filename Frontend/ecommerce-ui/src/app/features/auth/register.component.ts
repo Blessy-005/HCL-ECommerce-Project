@@ -1,8 +1,24 @@
 import { Component, inject } from '@angular/core';
-import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+  ValidatorFn,
+  Validators
+} from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { NavbarComponent } from '../../shared/components/navbar.component';
+
+export const passwordsMatchValidator: ValidatorFn = (
+  group: AbstractControl
+): ValidationErrors | null => {
+  const password = group.get('password')?.value;
+  const confirmPassword = group.get('confirmPassword')?.value;
+  if (!password || !confirmPassword) return null;
+  return password === confirmPassword ? null : { passwordMismatch: true };
+};
 
 @Component({
   selector: 'app-register',
@@ -46,11 +62,29 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
             id="reg-password"
             type="password"
             formControlName="password"
-            placeholder="Minimum 8 characters"
+            placeholder="8+ chars, uppercase, lowercase & number"
             autocomplete="new-password"
           />
           @if (form.controls.password.invalid && form.controls.password.touched) {
-            <p class="field-error">Password must be at least 8 characters long.</p>
+            <p class="field-error">
+              Password must be at least 8 characters and include uppercase, lowercase, and a number.
+            </p>
+          }
+
+          <label for="reg-confirm-password">Confirm password</label>
+          <input
+            id="reg-confirm-password"
+            type="password"
+            formControlName="confirmPassword"
+            placeholder="Re-enter password"
+            autocomplete="new-password"
+          />
+          @if (form.controls.confirmPassword.touched && form.hasError('passwordMismatch')) {
+            <p class="field-error">Passwords do not match.</p>
+          }
+
+          @if (successMessage) {
+            <p class="cart-message" role="status">{{ successMessage }}</p>
           }
 
           @if (errorMessage) {
@@ -76,12 +110,24 @@ export class RegisterComponent {
 
   loading = false;
   errorMessage = '';
+  successMessage = '';
 
-  form = this.fb.nonNullable.group({
-    fullName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
-    email: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
-    password: ['', [Validators.required, Validators.minLength(8)]]
-  });
+  form = this.fb.nonNullable.group(
+    {
+      fullName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
+      email: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
+      password: [
+        '',
+        [
+          Validators.required,
+          Validators.minLength(8),
+          Validators.pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,100}$/)
+        ]
+      ],
+      confirmPassword: ['', [Validators.required]]
+    },
+    { validators: passwordsMatchValidator }
+  );
 
   submit(): void {
     if (this.form.invalid) {
@@ -91,11 +137,14 @@ export class RegisterComponent {
 
     this.loading = true;
     this.errorMessage = '';
+    this.successMessage = '';
 
-    this.auth.register(this.form.getRawValue()).subscribe({
+    const { fullName, email, password } = this.form.getRawValue();
+    this.auth.register({ fullName, email, password }).subscribe({
       next: () => {
         this.loading = false;
-        void this.router.navigate(['/']);
+        this.successMessage = 'Account created successfully! Redirecting...';
+        void this.router.navigate(['/products']);
       },
       error: error => {
         this.loading = false;

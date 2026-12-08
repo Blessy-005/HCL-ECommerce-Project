@@ -1,22 +1,44 @@
-import { HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { catchError, throwError } from 'rxjs';
+import { TokenService } from '../services/token.service';
+import { AuthService } from '../services/auth.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const savedUser = localStorage.getItem('ecommerce_user');
+  const tokenService = inject(TokenService);
+  const authService = inject(AuthService);
+  const router = inject(Router);
 
-  if (!savedUser) return next(req);
+  const isPublicAuthRequest =
+    req.url.includes('/auth/login') || req.url.includes('/auth/register');
 
-  try {
-    const user = JSON.parse(savedUser);
-
-    if (!user.token) return next(req);
-
-    return next(req.clone({
-      setHeaders: {
-        Authorization: `Bearer ${user.token}`
-      }
-    }));
-  } catch {
-    localStorage.removeItem('ecommerce_user');
-    return next(req);
+  let outgoingReq = req;
+  if (!isPublicAuthRequest && !req.headers.has('Authorization')) {
+    const token = tokenService.getToken();
+    if (token) {
+      outgoingReq = req.clone({
+        setHeaders: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+    }
   }
+
+  return next(outgoingReq).pipe(
+    catchError((error: unknown) => {
+      if (error instanceof HttpErrorResponse) {
+        if (error.status === 401 && !isPublicAuthRequest) {
+          authService.logout();
+          const currentUrl = router.url;
+          if (!currentUrl.startsWith('/login') && !currentUrl.startsWith('/register')) {
+            void router.navigate(['/login'], {
+              queryParams: { returnUrl: currentUrl || '/' }
+            });
+          }
+        }
+      }
+      return throwError(() => error);
+    })
+  );
 };
