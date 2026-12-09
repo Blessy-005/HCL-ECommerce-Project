@@ -5,14 +5,32 @@ import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { ProductsComponent } from './products.component';
 import { ProductService } from '../../core/services/product.service';
+import { CategoryService } from '../../core/services/category.service';
 import { CartService } from '../../core/services/cart.service';
 
 describe('ProductsComponent', () => {
-  let productServiceMock: { getProducts: ReturnType<typeof vi.fn> };
+  let productServiceMock: { discoverProducts: ReturnType<typeof vi.fn> };
+  let categoryServiceMock: { getCategories: ReturnType<typeof vi.fn> };
   let cartServiceMock: { addItem: ReturnType<typeof vi.fn> };
 
+  const sampleCategories = [
+    { categoryId: 1, categoryName: 'Electronics', description: null, isActive: true },
+    { categoryId: 2, categoryName: 'Books', description: null, isActive: true }
+  ];
+
+  const makePaged = (items: any[]) => ({
+    items,
+    totalCount: items.length,
+    totalPages: items.length > 0 ? 1 : 0,
+    currentPage: 1,
+    pageSize: 10,
+    hasPreviousPage: false,
+    hasNextPage: false
+  });
+
   beforeEach(async () => {
-    productServiceMock = { getProducts: vi.fn() };
+    productServiceMock = { discoverProducts: vi.fn() };
+    categoryServiceMock = { getCategories: vi.fn().mockReturnValue(of(sampleCategories)) };
     cartServiceMock = { addItem: vi.fn() };
 
     await TestBed.configureTestingModule({
@@ -21,13 +39,14 @@ describe('ProductsComponent', () => {
         provideRouter([]),
         provideHttpClient(),
         { provide: ProductService, useValue: productServiceMock },
+        { provide: CategoryService, useValue: categoryServiceMock },
         { provide: CartService, useValue: cartServiceMock }
       ]
     }).compileComponents();
   });
 
   it('should render products returned from ProductService', () => {
-    productServiceMock.getProducts.mockReturnValue(of([
+    productServiceMock.discoverProducts.mockReturnValue(of(makePaged([
       {
         productId: 1,
         productName: 'Wireless Mouse',
@@ -36,7 +55,7 @@ describe('ProductsComponent', () => {
         categoryId: 1,
         category: { categoryId: 1, categoryName: 'Electronics' }
       }
-    ]));
+    ])));
 
     const fixture = TestBed.createComponent(ProductsComponent);
     fixture.detectChanges();
@@ -47,7 +66,7 @@ describe('ProductsComponent', () => {
   });
 
   it('should show error message when loading products fails', () => {
-    productServiceMock.getProducts.mockReturnValue(throwError(() => new Error('Network error')));
+    productServiceMock.discoverProducts.mockReturnValue(throwError(() => new Error('Network error')));
 
     const fixture = TestBed.createComponent(ProductsComponent);
     fixture.detectChanges();
@@ -58,7 +77,7 @@ describe('ProductsComponent', () => {
   });
 
   it('should add item to cart and show login prompt on 401', () => {
-    productServiceMock.getProducts.mockReturnValue(of([]));
+    productServiceMock.discoverProducts.mockReturnValue(of(makePaged([])));
     cartServiceMock.addItem.mockReturnValueOnce(of({ cartId: 1, items: [], totalAmount: 0 }));
 
     const fixture = TestBed.createComponent(ProductsComponent);
@@ -74,16 +93,8 @@ describe('ProductsComponent', () => {
     expect(component.cartMessage()).toBe('Please log in before adding products to your cart.');
   });
 
-  it('should filter products by search term and category', () => {
-    productServiceMock.getProducts.mockReturnValue(of([
-      {
-        productId: 1,
-        productName: 'Wireless Mouse',
-        description: 'Ergonomic mouse',
-        price: 599,
-        categoryId: 1,
-        category: { categoryId: 1, categoryName: 'Electronics' }
-      },
+  it('should call discoverProducts when category or price filters change', () => {
+    productServiceMock.discoverProducts.mockReturnValue(of(makePaged([
       {
         productId: 2,
         productName: 'Clean Code',
@@ -92,18 +103,22 @@ describe('ProductsComponent', () => {
         categoryId: 2,
         category: { categoryId: 2, categoryName: 'Books' }
       }
-    ]));
+    ])));
 
     const fixture = TestBed.createComponent(ProductsComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
 
-    expect(component.categories()).toEqual(['Books', 'Electronics']);
-    component.selectedCategory.set('Books');
-    expect(component.filteredProducts().map(p => p.productName)).toEqual(['Clean Code']);
+    expect(component.categories().map(c => c.categoryName)).toEqual(['Books', 'Electronics']);
+    component.onCategoryChange('2');
+    component.onMinPriceInput('200');
+    component.onMaxPriceInput('1000');
 
-    component.resetFilters();
-    component.searchTerm.set('mouse');
-    expect(component.filteredProducts().map(p => p.productName)).toEqual(['Wireless Mouse']);
+    expect(productServiceMock.discoverProducts).toHaveBeenLastCalledWith({
+      search: undefined,
+      categoryId: 2,
+      minPrice: 200,
+      maxPrice: 1000
+    });
   });
 });

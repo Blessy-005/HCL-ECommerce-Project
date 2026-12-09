@@ -13,6 +13,27 @@ export interface Product {
   createdAt?: string;
 }
 
+export interface ProductQueryParams {
+  search?: string;
+  categoryId?: number | null;
+  minPrice?: number | null;
+  maxPrice?: number | null;
+  sortBy?: 'name' | 'price';
+  sortOrder?: 'asc' | 'desc';
+  pageNumber?: number;
+  pageSize?: number;
+}
+
+export interface PagedProductResponse {
+  items: Product[];
+  totalCount: number;
+  totalPages: number;
+  currentPage: number;
+  pageSize: number;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
+}
+
 export interface CreateProductRequest {
   productName: string;
   description: string | null;

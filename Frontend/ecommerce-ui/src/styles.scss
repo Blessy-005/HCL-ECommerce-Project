@@ -703,6 +703,64 @@ body {
   min-width: 180px;
 }
 
+.price-input {
+  width: 120px;
+  padding: 10px 12px;
+  border: 1px solid #d5d9e2;
+  border-radius: 8px;
+  font-size: 14px;
+  background: white;
+}
+
+.clear-filters-btn {
+  padding: 10px 16px;
+  border: 1px solid #d5d9e2;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clear-filters-btn:hover {
+  background: #e2e8f0;
+}
+
+.pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pagination-btn {
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pagination-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .center-actions {
   display: flex;
   justify-content: center;

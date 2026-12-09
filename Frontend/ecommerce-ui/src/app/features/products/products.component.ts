@@ -1,9 +1,25 @@
-﻿import { Component, OnInit, computed, inject, signal } from '@angular/core';
+﻿import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  BehaviorSubject,
+  catchError,
+  combineLatest,
+  debounceTime,
+  distinctUntilChanged,
+  map,
+  of,
+  skip,
+  startWith,
+  switchMap,
+  tap
+} from 'rxjs';
 import { ProductService } from '../../core/services/product.service';
+import { CategoryService } from '../../core/services/category.service';
 import { CartService } from '../../core/services/cart.service';
 import { Product } from '../../core/models/product.model';
+import { Category } from '../../core/models/category.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
 
 @Component({
@@ -26,6 +42,69 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
         </p>
       }
 
+      <section class="catalogue-controls" aria-label="Search and filter products">
+        <input
+          type="search"
+          class="search-input"
+          placeholder="Search products by name or description..."
+          aria-label="Search products"
+          [value]="searchTerm()"
+          (input)="onSearchInput($any($event.target).value)"
+          (keyup.enter)="applySearchNow()"
+        />
+
+        <select
+          class="category-select"
+          aria-label="Filter by category"
+          [value]="selectedCategoryId() ?? ''"
+          (change)="onCategoryChange($any($event.target).value)">
+          <option value="">All Categories</option>
+          @for (cat of categories(); track cat.categoryId) {
+            <option [value]="cat.categoryId">{{ cat.categoryName }}</option>
+          }
+        </select>
+
+        <input
+          type="number"
+          min="0"
+          step="1"
+          class="price-input"
+          placeholder="Min ₹"
+          aria-label="Minimum price"
+          [value]="minPrice() ?? ''"
+          (input)="onMinPriceInput($any($event.target).value)"
+        />
+
+        <input
+          type="number"
+          min="0"
+          step="1"
+          class="price-input"
+          placeholder="Max ₹"
+          aria-label="Maximum price"
+          [value]="maxPrice() ?? ''"
+          (input)="onMaxPriceInput($any($event.target).value)"
+        />
+
+        <button
+          type="button"
+          class="clear-filters-btn"
+          (click)="applySearchNow()">
+          Search
+        </button>
+
+        <button
+          type="button"
+          class="clear-filters-btn"
+          (click)="resetFilters()">
+          Clear Filters
+        </button>
+      </section>
+
+      @if (filterError()) {
+        <p class="cart-error status-message" role="alert">{{ filterError() }}</p>
+      }
+
       @if (loading()) {
         <p class="status-message">Loading products...</p>
       } @else if (errorMessage()) {
@@ -33,150 +112,242 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
         <button type="button" class="retry-button cart-action" (click)="loadProducts()">Retry</button>
       } @else if (products().length === 0) {
         <section class="empty-cart">
-          <h2>No products available currently</h2>
-          <p>Please check back later for new arrivals.</p>
+          <h2>{{ hasActiveFilters() ? 'No matching products' : 'No products available currently' }}</h2>
+          <p>
+            {{
+              hasActiveFilters()
+                ? 'Try clearing your search or adjusting your category and price filters.'
+                : 'Please check back later for new arrivals.'
+            }}
+          </p>
+          @if (hasActiveFilters()) {
+            <button type="button" class="cart-action" (click)="resetFilters()">Reset Filters</button>
+          }
         </section>
       } @else {
-        <section class="catalogue-controls" aria-label="Filter products">
-          <input
-            type="search"
-            class="search-input"
-            placeholder="Search products..."
-            aria-label="Search products"
-            [value]="searchTerm()"
-            (input)="searchTerm.set($any($event.target).value)"
-          />
+        <p class="product-count">{{ totalCount() }} products found</p>
 
-          <select
-            class="category-select"
-            aria-label="Filter by category"
-            [value]="selectedCategory()"
-            (change)="selectedCategory.set($any($event.target).value)">
-            <option value="">All Categories</option>
-            @for (cat of categories(); track cat) {
-              <option [value]="cat">{{ cat }}</option>
-            }
-          </select>
-        </section>
+        <section class="product-grid">
+          @for (product of products(); track product.productId) {
+            <article class="product-card">
+              <div class="product-placeholder">
+                <span class="product-icon" aria-hidden="true">
+                  {{ getInitials(product.productName) }}
+                </span>
+              </div>
 
-        <p class="product-count">{{ filteredProducts().length }} products found</p>
+              <div class="product-info">
+                <p class="product-category">
+                  {{ product.categoryName || product.category?.categoryName || 'General' }}
+                </p>
 
-        @if (filteredProducts().length === 0) {
-          <section class="empty-cart">
-            <h2>No matching products</h2>
-            <p>Try clearing your search or selecting another category.</p>
-            <button type="button" class="cart-action" (click)="resetFilters()">Reset Filters</button>
-          </section>
-        } @else {
-          <section class="product-grid">
-            @for (product of filteredProducts(); track product.productId) {
-              <article class="product-card">
-                <div class="product-placeholder">
-                  <span class="product-icon" aria-hidden="true">
-                    {{ getInitials(product.productName) }}
-                  </span>
-                </div>
+                <h2>
+                  <a [routerLink]="['/products', product.productId]" class="product-title-link">
+                    {{ product.productName }}
+                  </a>
+                </h2>
 
-                <div class="product-info">
-                  <p class="product-category">
-                    {{ product.categoryName || product.category?.categoryName || 'General' }}
-                  </p>
+                <p class="product-description">
+                  {{ product.description || 'Discover this product from our store.' }}
+                </p>
 
-                  <h2>
-                    <a [routerLink]="['/products', product.productId]" class="product-title-link">
-                      {{ product.productName }}
+                <div class="product-bottom">
+                  <strong>&#8377;{{ product.price | number:'1.2-2' }}</strong>
+                  <div class="product-card-actions">
+                    <a [routerLink]="['/products', product.productId]" class="details-link">
+                      Details
                     </a>
-                  </h2>
-
-                  <p class="product-description">
-                    {{ product.description || 'Discover this product from our store.' }}
-                  </p>
-
-                  <div class="product-bottom">
-                    <strong>&#8377;{{ product.price | number:'1.2-2' }}</strong>
-                    <div class="product-card-actions">
-                      <a [routerLink]="['/products', product.productId]" class="details-link">
-                        Details
-                      </a>
-                      <button
-                        type="button"
-                        [disabled]="addingProductId() === product.productId"
-                        (click)="addToCart(product.productId)">
-                        {{ addingProductId() === product.productId ? 'Adding...' : 'Add to Cart' }}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      [disabled]="addingProductId() === product.productId"
+                      (click)="addToCart(product.productId)">
+                      {{ addingProductId() === product.productId ? 'Adding...' : 'Add to Cart' }}
+                    </button>
                   </div>
                 </div>
-              </article>
-            }
-          </section>
-        }
+              </div>
+            </article>
+          }
+        </section>
       }
     </main>
   `
 })
 export class ProductsComponent implements OnInit {
   private productService = inject(ProductService);
+  private categoryService = inject(CategoryService);
   private cartService = inject(CartService);
+  private destroyRef = inject(DestroyRef);
 
   products = signal<Product[]>([]);
+  categories = signal<Category[]>([]);
+  totalCount = signal(0);
   loading = signal(true);
   errorMessage = signal('');
+  filterError = signal('');
   cartMessage = signal('');
   cartError = signal(false);
   addingProductId = signal<number | null>(null);
+
   searchTerm = signal('');
-  selectedCategory = signal('');
+  selectedCategoryId = signal<number | null>(null);
+  minPrice = signal<number | null>(null);
+  maxPrice = signal<number | null>(null);
 
-  categories = computed(() => {
-    const names = this.products()
-      .map(p => p.categoryName || p.category?.categoryName || 'General')
-      .filter((value, index, arr) => arr.indexOf(value) === index);
-    return names.sort((a, b) => a.localeCompare(b));
-  });
-
-  filteredProducts = computed(() => {
-    const term = this.searchTerm().trim().toLowerCase();
-    const category = this.selectedCategory();
-
-    return this.products().filter(product => {
-      const catName = product.categoryName || product.category?.categoryName || 'General';
-      const matchesCategory = !category || catName === category;
-      const matchesSearch =
-        !term ||
-        product.productName.toLowerCase().includes(term) ||
-        (product.description ?? '').toLowerCase().includes(term);
-      return matchesCategory && matchesSearch;
-    });
-  });
+  private searchSubject = new BehaviorSubject<string>('');
+  private categorySubject = new BehaviorSubject<number | null>(null);
+  private minPriceSubject = new BehaviorSubject<number | null>(null);
+  private maxPriceSubject = new BehaviorSubject<number | null>(null);
+  private refreshSubject = new BehaviorSubject<number>(0);
 
   ngOnInit(): void {
-    this.loadProducts();
+    this.loadCategories();
+    this.setupDiscoveryStream();
+  }
+
+  private loadCategories(): void {
+    this.categoryService
+      .getCategories()
+      .pipe(
+        catchError(() => of([] as Category[])),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(cats => {
+        const activeCategories = cats
+          .filter(c => c.isActive !== false)
+          .sort((a, b) => a.categoryName.localeCompare(b.categoryName));
+        this.categories.set(activeCategories);
+      });
+  }
+
+  private setupDiscoveryStream(): void {
+    const debouncedSearch$ = this.searchSubject.pipe(
+      skip(1),
+      map(value => value.trim()),
+      debounceTime(300),
+      distinctUntilChanged(),
+      startWith(this.searchSubject.value.trim())
+    );
+
+    combineLatest([
+      debouncedSearch$,
+      this.categorySubject,
+      this.minPriceSubject,
+      this.maxPriceSubject,
+      this.refreshSubject
+    ])
+      .pipe(
+        tap(() => {
+          this.errorMessage.set('');
+          this.filterError.set('');
+          this.loading.set(true);
+        }),
+        switchMap(([search, categoryId, minPrice, maxPrice]) => {
+          if (minPrice != null && minPrice < 0) {
+            this.filterError.set('Minimum price cannot be negative.');
+            this.loading.set(false);
+            return of(null);
+          }
+          if (maxPrice != null && maxPrice < 0) {
+            this.filterError.set('Maximum price cannot be negative.');
+            this.loading.set(false);
+            return of(null);
+          }
+          if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
+            this.filterError.set('Minimum price cannot exceed maximum price.');
+            this.loading.set(false);
+            return of(null);
+          }
+
+          return this.productService
+            .discoverProducts({
+              search: search || undefined,
+              categoryId,
+              minPrice,
+              maxPrice
+            })
+            .pipe(
+              catchError(error => {
+                this.errorMessage.set(
+                  error.status === 401
+                    ? 'Please log in to browse the product catalog.'
+                    : typeof error.error === 'string'
+                      ? error.error
+                      : 'Unable to load products. Please check whether the API is running.'
+                );
+                this.loading.set(false);
+                return of(null);
+              })
+            );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(response => {
+        if (!response) {
+          return;
+        }
+        this.products.set(response.items);
+        this.totalCount.set(response.totalCount);
+        this.loading.set(false);
+      });
   }
 
   loadProducts(): void {
-    this.loading.set(true);
-    this.errorMessage.set('');
+    this.refreshSubject.next(this.refreshSubject.value + 1);
+  }
 
-    this.productService.getProducts().subscribe({
-      next: response => {
-        this.products.set(response);
-        this.loading.set(false);
-      },
-      error: error => {
-        this.errorMessage.set(
-          error.status === 401
-            ? 'Please log in to browse the product catalog.'
-            : 'Unable to load products. Please check whether the API is running.'
-        );
-        this.loading.set(false);
-      }
-    });
+  onSearchInput(value: string): void {
+    this.searchTerm.set(value);
+    this.searchSubject.next(value);
+  }
+
+  applySearchNow(): void {
+    this.refreshSubject.next(this.refreshSubject.value + 1);
+  }
+
+  onCategoryChange(rawValue: string): void {
+    const parsed = rawValue ? Number(rawValue) : null;
+    const categoryId = parsed && !Number.isNaN(parsed) ? parsed : null;
+    this.selectedCategoryId.set(categoryId);
+    this.categorySubject.next(categoryId);
+  }
+
+  onMinPriceInput(rawValue: string): void {
+    const trimmed = rawValue.trim();
+    const parsed = trimmed === '' ? null : Number(trimmed);
+    const value = parsed !== null && !Number.isNaN(parsed) ? parsed : null;
+    this.minPrice.set(value);
+    this.minPriceSubject.next(value);
+  }
+
+  onMaxPriceInput(rawValue: string): void {
+    const trimmed = rawValue.trim();
+    const parsed = trimmed === '' ? null : Number(trimmed);
+    const value = parsed !== null && !Number.isNaN(parsed) ? parsed : null;
+    this.maxPrice.set(value);
+    this.maxPriceSubject.next(value);
+  }
+
+  hasActiveFilters(): boolean {
+    return (
+      this.searchTerm().trim().length > 0 ||
+      this.selectedCategoryId() !== null ||
+      this.minPrice() !== null ||
+      this.maxPrice() !== null
+    );
   }
 
   resetFilters(): void {
     this.searchTerm.set('');
-    this.selectedCategory.set('');
+    this.selectedCategoryId.set(null);
+    this.minPrice.set(null);
+    this.maxPrice.set(null);
+    this.filterError.set('');
+
+    this.searchSubject.next('');
+    this.categorySubject.next(null);
+    this.minPriceSubject.next(null);
+    this.maxPriceSubject.next(null);
   }
 
   getInitials(name: string): string {
