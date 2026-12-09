@@ -269,4 +269,81 @@ public class ProductServiceTests
                 CategoryId = 1
             }));
     }
+
+    [Fact]
+    public async Task GetPagedAsync_ValidParameters_ShouldNormalizeAndComputePaginationMetadata()
+    {
+        _productRepoMock
+            .Setup(r => r.GetPagedAsync(It.Is<ProductQueryParameters>(q =>
+                q.Search == "mouse" &&
+                q.CategoryId == 2 &&
+                q.SortBy == "price" &&
+                q.SortOrder == "desc" &&
+                q.PageNumber == 2 &&
+                q.PageSize == 2)))
+            .ReturnsAsync((new List<Product>
+            {
+                new()
+                {
+                    ProductId = 5,
+                    ProductName = "Gaming Mouse",
+                    Price = 1500m,
+                    CategoryId = 2,
+                    IsActive = true,
+                    Category = new Category { CategoryId = 2, CategoryName = "Electronics" }
+                }
+            }, 5));
+
+        var result = await _service.GetPagedAsync(new ProductQueryParameters
+        {
+            Search = "  mouse  ",
+            CategoryId = 2,
+            SortBy = "PRICE",
+            SortOrder = "DESC",
+            PageNumber = 2,
+            PageSize = 2
+        });
+
+        Assert.Equal(ServiceStatus.Ok, result.Status);
+        Assert.NotNull(result.Data);
+        Assert.Equal(5, result.Data.TotalCount);
+        Assert.Equal(3, result.Data.TotalPages);
+        Assert.Equal(2, result.Data.CurrentPage);
+        Assert.True(result.Data.HasPreviousPage);
+        Assert.True(result.Data.HasNextPage);
+        Assert.Equal("Gaming Mouse", Assert.Single(result.Data.Items).ProductName);
+    }
+
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(-1, 10)]
+    [InlineData(1, 0)]
+    [InlineData(1, 51)]
+    public async Task GetPagedAsync_InvalidPagination_ShouldReturnBadRequestWithoutCallingRepository(
+        int pageNumber,
+        int pageSize)
+    {
+        var result = await _service.GetPagedAsync(new ProductQueryParameters
+        {
+            PageNumber = pageNumber,
+            PageSize = pageSize
+        });
+
+        Assert.Equal(ServiceStatus.BadRequest, result.Status);
+        _productRepoMock.Verify(r => r.GetPagedAsync(It.IsAny<ProductQueryParameters>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetPagedAsync_MinPriceGreaterThanMaxPrice_ShouldReturnBadRequest()
+    {
+        var result = await _service.GetPagedAsync(new ProductQueryParameters
+        {
+            MinPrice = 1000m,
+            MaxPrice = 500m
+        });
+
+        Assert.Equal(ServiceStatus.BadRequest, result.Status);
+        Assert.Equal("Minimum price cannot exceed maximum price.", result.ErrorMessage);
+        _productRepoMock.Verify(r => r.GetPagedAsync(It.IsAny<ProductQueryParameters>()), Times.Never);
+    }
 }

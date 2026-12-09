@@ -311,4 +311,101 @@ public class CartControllerTests : SqliteTestBase
         Assert.Empty(await Context.CartItems.Where(ci => ci.Cart.UserId == user1.UserId).ToListAsync());
         Assert.Single(await Context.CartItems.Where(ci => ci.Cart.UserId == user2.UserId).ToListAsync());
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task AddItem_InvalidProductId_ShouldReturnBadRequest(int productId)
+    {
+        var user = await SeedUserAsync();
+        SetUser(_controller, user.UserId);
+
+        var result = await _controller.AddItem(new AddCartItemDto { ProductId = productId, Quantity = 1 });
+
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public async Task AddItem_ZeroOrNegativeQuantity_ShouldReturnBadRequest(int quantity)
+    {
+        var user = await SeedUserAsync();
+        var product = await SeedProductAsync("Desk Lamp", 800m, stockQuantity: 5);
+        SetUser(_controller, user.UserId);
+
+        var result = await _controller.AddItem(new AddCartItemDto { ProductId = product.ProductId, Quantity = quantity });
+
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal("Quantity must be greater than zero.", badRequest.Value);
+    }
+
+    [Fact]
+    public async Task AddItem_InactiveProduct_ShouldReturnBadRequest()
+    {
+        var user = await SeedUserAsync();
+        var category = await SeedCategoryAsync("Archived");
+        var product = new Product
+        {
+            ProductName = "Discontinued Keyboard",
+            Price = 1500m,
+            CategoryId = category.CategoryId,
+            IsActive = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        Context.Products.Add(product);
+        await Context.SaveChangesAsync();
+
+        SetUser(_controller, user.UserId);
+        var result = await _controller.AddItem(new AddCartItemDto { ProductId = product.ProductId, Quantity = 1 });
+
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal("Product is currently unavailable.", badRequest.Value);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-2, 1)]
+    [InlineData(1, 0)]
+    [InlineData(1, -4)]
+    public async Task UpdateItem_InvalidIdOrQuantity_ShouldReturnBadRequest(int itemId, int quantity)
+    {
+        var user = await SeedUserAsync();
+        SetUser(_controller, user.UserId);
+
+        var result = await _controller.UpdateItem(itemId, new UpdateCartItemDto { Quantity = quantity });
+
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task RemoveItem_InvalidId_ShouldReturnBadRequest()
+    {
+        var user = await SeedUserAsync();
+        SetUser(_controller, user.UserId);
+
+        var result = await _controller.RemoveItem(0);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task AddItem_MultipleProducts_ShouldCalculateSubtotalsTotalAndSortDeterministically()
+    {
+        var user = await SeedUserAsync();
+        var mouse = await SeedProductAsync("Wireless Mouse", 599m, stockQuantity: 10);
+        var bag = await SeedProductAsync("Laptop Bag", 1200m, stockQuantity: 10);
+        SetUser(_controller, user.UserId);
+
+        await _controller.AddItem(new AddCartItemDto { ProductId = mouse.ProductId, Quantity = 2 });
+        var result = await _controller.AddItem(new AddCartItemDto { ProductId = bag.ProductId, Quantity = 3 });
+
+        var cart = Assert.IsType<CartResponseDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(2, cart.Items.Count);
+        Assert.Equal("Laptop Bag", cart.Items[0].ProductName);
+        Assert.Equal(3600m, cart.Items[0].Subtotal);
+        Assert.Equal("Wireless Mouse", cart.Items[1].ProductName);
+        Assert.Equal(1198m, cart.Items[1].Subtotal);
+        Assert.Equal(4798m, cart.TotalAmount);
+    }
 }
