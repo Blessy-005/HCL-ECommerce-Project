@@ -50,16 +50,19 @@ public class CartController : ControllerBase
 
     private static CartResponseDto MapCart(Cart cart)
     {
-        var items = cart.CartItems.Select(item =>
-            new CartItemResponseDto
-            {
-                CartItemId = item.CartItemId,
-                ProductId = item.ProductId,
-                ProductName = item.Product.ProductName,
-                Price = item.Product.Price,
-                Quantity = item.Quantity,
-                Subtotal = item.Product.Price * item.Quantity
-            }).ToList();
+        var items = cart.CartItems
+            .OrderBy(item => item.Product.ProductName)
+            .ThenBy(item => item.CartItemId)
+            .Select(item =>
+                new CartItemResponseDto
+                {
+                    CartItemId = item.CartItemId,
+                    ProductId = item.ProductId,
+                    ProductName = item.Product.ProductName,
+                    Price = item.Product.Price,
+                    Quantity = item.Quantity,
+                    Subtotal = item.Product.Price * item.Quantity
+                }).ToList();
 
         return new CartResponseDto
         {
@@ -90,11 +93,20 @@ public class CartController : ControllerBase
         if (userId == null)
             return Unauthorized();
 
+        if (request == null || request.ProductId <= 0)
+            return BadRequest("Valid ProductId is required.");
+
+        if (request.Quantity <= 0)
+            return BadRequest("Quantity must be greater than zero.");
+
         var product = await _context.Products
             .FirstOrDefaultAsync(p => p.ProductId == request.ProductId);
 
         if (product == null)
             return NotFound("Product not found.");
+
+        if (!product.IsActive)
+            return BadRequest("Product is currently unavailable.");
 
         var inventory = await _context.Inventories
             .FirstOrDefaultAsync(i => i.ProductId == request.ProductId);
@@ -146,14 +158,24 @@ public class CartController : ControllerBase
         if (userId == null)
             return Unauthorized();
 
+        if (id <= 0)
+            return BadRequest("Invalid cart item ID.");
+
+        if (request == null || request.Quantity <= 0)
+            return BadRequest("Quantity must be greater than zero.");
+
         var item = await _context.CartItems
             .Include(ci => ci.Cart)
+            .Include(ci => ci.Product)
             .FirstOrDefaultAsync(ci =>
                 ci.CartItemId == id &&
                 ci.Cart.UserId == userId.Value);
 
         if (item == null)
             return NotFound("Cart item not found.");
+
+        if (!item.Product.IsActive)
+            return BadRequest("Product is currently unavailable.");
 
         var inventory = await _context.Inventories
             .FirstOrDefaultAsync(i => i.ProductId == item.ProductId);
@@ -184,6 +206,9 @@ public class CartController : ControllerBase
 
         if (userId == null)
             return Unauthorized();
+
+        if (id <= 0)
+            return BadRequest("Invalid cart item ID.");
 
         var item = await _context.CartItems
             .Include(ci => ci.Cart)
