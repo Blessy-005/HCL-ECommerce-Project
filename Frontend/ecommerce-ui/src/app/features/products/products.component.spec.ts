@@ -118,7 +118,11 @@ describe('ProductsComponent', () => {
       search: undefined,
       categoryId: 2,
       minPrice: 200,
-      maxPrice: 1000
+      maxPrice: 1000,
+      sortBy: 'name',
+      sortOrder: 'asc',
+      pageNumber: 1,
+      pageSize: 10
     });
   });
 });

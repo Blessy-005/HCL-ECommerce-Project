@@ -4,11 +4,13 @@ import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   BehaviorSubject,
+  Subject,
   catchError,
   combineLatest,
   debounceTime,
   distinctUntilChanged,
   map,
+  merge,
   of,
   skip,
   startWith,
@@ -21,6 +23,8 @@ import { CartService } from '../../core/services/cart.service';
 import { Product } from '../../core/models/product.model';
 import { Category } from '../../core/models/category.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
+
+export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
 
 @Component({
   selector: 'app-products',
@@ -42,7 +46,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
         </p>
       }
 
-      <section class="catalogue-controls" aria-label="Search and filter products">
+      <section class="catalogue-controls" aria-label="Search, filter, and sort products">
         <input
           type="search"
           class="search-input"
@@ -85,6 +89,28 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
           [value]="maxPrice() ?? ''"
           (input)="onMaxPriceInput($any($event.target).value)"
         />
+
+        <select
+          class="category-select"
+          aria-label="Sort products"
+          [value]="sortOption()"
+          (change)="onSortChange($any($event.target).value)">
+          <option value="name:asc">Sort: Name (A-Z)</option>
+          <option value="name:desc">Sort: Name (Z-A)</option>
+          <option value="price:asc">Sort: Price (Low to High)</option>
+          <option value="price:desc">Sort: Price (High to Low)</option>
+        </select>
+
+        <select
+          class="category-select"
+          aria-label="Products per page"
+          [value]="pageSize()"
+          (change)="onPageSizeChange($any($event.target).value)">
+          <option value="6">6 per page</option>
+          <option value="10">10 per page</option>
+          <option value="12">12 per page</option>
+          <option value="24">24 per page</option>
+        </select>
 
         <button
           type="button"
@@ -169,6 +195,32 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
             </article>
           }
         </section>
+
+        @if (totalPages() > 0) {
+          <nav class="pagination-bar" aria-label="Product catalogue pagination">
+            <span class="pagination-summary">
+              Page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} items)
+            </span>
+
+            <div class="pagination-actions">
+              <button
+                type="button"
+                class="pagination-btn"
+                [disabled]="!hasPreviousPage()"
+                (click)="previousPage()">
+                Previous
+              </button>
+
+              <button
+                type="button"
+                class="pagination-btn"
+                [disabled]="!hasNextPage()"
+                (click)="nextPage()">
+                Next
+              </button>
+            </div>
+          </nav>
+        }
       }
     </main>
   `
@@ -182,6 +234,11 @@ export class ProductsComponent implements OnInit {
   products = signal<Product[]>([]);
   categories = signal<Category[]>([]);
   totalCount = signal(0);
+  totalPages = signal(0);
+  currentPage = signal(1);
+  hasPreviousPage = signal(false);
+  hasNextPage = signal(false);
+
   loading = signal(true);
   errorMessage = signal('');
   filterError = signal('');
@@ -193,12 +250,17 @@ export class ProductsComponent implements OnInit {
   selectedCategoryId = signal<number | null>(null);
   minPrice = signal<number | null>(null);
   maxPrice = signal<number | null>(null);
+  sortOption = signal<SortOption>('name:asc');
+  pageSize = signal(10);
 
   private searchSubject = new BehaviorSubject<string>('');
   private categorySubject = new BehaviorSubject<number | null>(null);
   private minPriceSubject = new BehaviorSubject<number | null>(null);
   private maxPriceSubject = new BehaviorSubject<number | null>(null);
-  private refreshSubject = new BehaviorSubject<number>(0);
+  private sortSubject = new BehaviorSubject<SortOption>('name:asc');
+  private pageSizeSubject = new BehaviorSubject<number>(10);
+  private pageSubject = new Subject<number>();
+  private refreshSubject = new Subject<void>();
 
   ngOnInit(): void {
     this.loadCategories();
@@ -229,56 +291,74 @@ export class ProductsComponent implements OnInit {
       startWith(this.searchSubject.value.trim())
     );
 
-    combineLatest([
+    const filterCriteria$ = combineLatest([
       debouncedSearch$,
       this.categorySubject,
       this.minPriceSubject,
       this.maxPriceSubject,
-      this.refreshSubject
-    ])
-      .pipe(
-        tap(() => {
-          this.errorMessage.set('');
-          this.filterError.set('');
-          this.loading.set(true);
-        }),
-        switchMap(([search, categoryId, minPrice, maxPrice]) => {
-          if (minPrice != null && minPrice < 0) {
-            this.filterError.set('Minimum price cannot be negative.');
-            this.loading.set(false);
-            return of(null);
-          }
-          if (maxPrice != null && maxPrice < 0) {
-            this.filterError.set('Maximum price cannot be negative.');
-            this.loading.set(false);
-            return of(null);
-          }
-          if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
-            this.filterError.set('Minimum price cannot exceed maximum price.');
-            this.loading.set(false);
-            return of(null);
-          }
+      this.sortSubject,
+      this.pageSizeSubject
+    ]);
 
-          return this.productService
-            .discoverProducts({
-              search: search || undefined,
-              categoryId,
-              minPrice,
-              maxPrice
-            })
-            .pipe(
-              catchError(error => {
-                this.errorMessage.set(
-                  error.status === 401
-                    ? 'Please log in to browse the product catalog.'
-                    : typeof error.error === 'string'
-                      ? error.error
-                      : 'Unable to load products. Please check whether the API is running.'
-                );
+    filterCriteria$
+      .pipe(
+        switchMap(([search, categoryId, minPrice, maxPrice, sortOption, pageSize]) => {
+          const [sortBy, sortOrder] = sortOption.split(':') as ['name' | 'price', 'asc' | 'desc'];
+          const pageTrigger$ = merge(
+            this.pageSubject,
+            this.refreshSubject.pipe(map(() => this.currentPage()))
+          ).pipe(startWith(1));
+
+          return pageTrigger$.pipe(
+            tap(pageNumber => {
+              this.currentPage.set(pageNumber);
+              this.errorMessage.set('');
+              this.filterError.set('');
+              this.loading.set(true);
+            }),
+            switchMap(pageNumber => {
+              if (minPrice != null && minPrice < 0) {
+                this.filterError.set('Minimum price cannot be negative.');
                 this.loading.set(false);
                 return of(null);
-              })
-            );
+              }
+              if (maxPrice != null && maxPrice < 0) {
+                this.filterError.set('Maximum price cannot be negative.');
+                this.loading.set(false);
+                return of(null);
+              }
+              if (minPrice != null && maxPrice != null && minPrice > maxPrice) {
+                this.filterError.set('Minimum price cannot exceed maximum price.');
+                this.loading.set(false);
+                return of(null);
+              }
+
+              return this.productService
+                .discoverProducts({
+                  search: search || undefined,
+                  categoryId,
+                  minPrice,
+                  maxPrice,
+                  sortBy,
+                  sortOrder,
+                  pageNumber,
+                  pageSize
+                })
+                .pipe(
+                  catchError(error => {
+                    this.errorMessage.set(
+                      error.status === 401
+                        ? 'Please log in to browse the product catalog.'
+                        : typeof error.error === 'string'
+                          ? error.error
+                          : 'Unable to load products. Please check whether the API is running.'
+                    );
+                    this.loading.set(false);
+                    return of(null);
+                  })
+                );
+            })
+          );
         }),
         takeUntilDestroyed(this.destroyRef)
       )
@@ -288,12 +368,16 @@ export class ProductsComponent implements OnInit {
         }
         this.products.set(response.items);
         this.totalCount.set(response.totalCount);
+        this.totalPages.set(response.totalPages);
+        this.currentPage.set(response.currentPage);
+        this.hasPreviousPage.set(response.hasPreviousPage);
+        this.hasNextPage.set(response.hasNextPage);
         this.loading.set(false);
       });
   }
 
   loadProducts(): void {
-    this.refreshSubject.next(this.refreshSubject.value + 1);
+    this.refreshSubject.next();
   }
 
   onSearchInput(value: string): void {
@@ -302,7 +386,7 @@ export class ProductsComponent implements OnInit {
   }
 
   applySearchNow(): void {
-    this.refreshSubject.next(this.refreshSubject.value + 1);
+    this.pageSubject.next(1);
   }
 
   onCategoryChange(rawValue: string): void {
@@ -328,6 +412,32 @@ export class ProductsComponent implements OnInit {
     this.maxPriceSubject.next(value);
   }
 
+  onSortChange(value: string): void {
+    const valid: SortOption[] = ['name:asc', 'name:desc', 'price:asc', 'price:desc'];
+    const sort = valid.includes(value as SortOption) ? (value as SortOption) : 'name:asc';
+    this.sortOption.set(sort);
+    this.sortSubject.next(sort);
+  }
+
+  onPageSizeChange(rawValue: string): void {
+    const parsed = Number(rawValue);
+    const size = parsed >= 1 && parsed <= 50 ? parsed : 10;
+    this.pageSize.set(size);
+    this.pageSizeSubject.next(size);
+  }
+
+  previousPage(): void {
+    if (this.hasPreviousPage() && this.currentPage() > 1) {
+      this.pageSubject.next(this.currentPage() - 1);
+    }
+  }
+
+  nextPage(): void {
+    if (this.hasNextPage()) {
+      this.pageSubject.next(this.currentPage() + 1);
+    }
+  }
+
   hasActiveFilters(): boolean {
     return (
       this.searchTerm().trim().length > 0 ||
@@ -342,12 +452,16 @@ export class ProductsComponent implements OnInit {
     this.selectedCategoryId.set(null);
     this.minPrice.set(null);
     this.maxPrice.set(null);
+    this.sortOption.set('name:asc');
+    this.pageSize.set(10);
     this.filterError.set('');
 
     this.searchSubject.next('');
     this.categorySubject.next(null);
     this.minPriceSubject.next(null);
     this.maxPriceSubject.next(null);
+    this.sortSubject.next('name:asc');
+    this.pageSizeSubject.next(10);
   }
 
   getInitials(name: string): string {
