@@ -34,6 +34,14 @@ export interface PagedProductResponse {
   hasNextPage: boolean;
 }
 
+export interface ProductInventory {
+  inventoryId: number;
+  productId: number;
+  productName: string;
+  stockQuantity: number;
+  lastUpdated: string;
+}
+
 export interface CreateProductRequest {
   productName: string;
   description: string | null;

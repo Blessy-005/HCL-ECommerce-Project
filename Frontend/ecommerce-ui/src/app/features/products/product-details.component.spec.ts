@@ -8,7 +8,10 @@ import { ProductService } from '../../core/services/product.service';
 import { CartService } from '../../core/services/cart.service';
 
 describe('ProductDetailsComponent', () => {
-  let productServiceMock: { getProductById: ReturnType<typeof vi.fn> };
+  let productServiceMock: {
+    getProductById: ReturnType<typeof vi.fn>;
+    getProductStock: ReturnType<typeof vi.fn>;
+  };
   let cartServiceMock: { addItem: ReturnType<typeof vi.fn> };
 
   function configure(idParam: string | null) {
@@ -22,6 +25,13 @@ describe('ProductDetailsComponent', () => {
         categoryName: 'Electronics',
         isActive: true,
         createdAt: '2026-12-08T10:00:00Z'
+      })),
+      getProductStock: vi.fn().mockReturnValue(of({
+        inventoryId: 1,
+        productId: 2,
+        productName: 'Wireless Mouse',
+        stockQuantity: 15,
+        lastUpdated: '2026-12-08T10:00:00Z'
       }))
     };
     cartServiceMock = {

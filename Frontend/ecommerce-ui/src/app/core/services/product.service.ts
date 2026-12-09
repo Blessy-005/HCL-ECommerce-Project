@@ -5,6 +5,7 @@ import {
   CreateProductRequest,
   PagedProductResponse,
   Product,
+  ProductInventory,
   ProductQueryParams,
   UpdateProductRequest
 } from '../models/product.model';
@@ -73,6 +74,10 @@ export class ProductService {
 
   getProductById(id: number): Observable<Product> {
     return this.http.get<Product>(`${this.apiUrl}/${id}`);
+  }
+
+  getProductStock(productId: number): Observable<ProductInventory> {
+    return this.http.get<ProductInventory>(`${environment.apiUrl}/inventory/product/${productId}`);
   }
 
   createProduct(request: CreateProductRequest): Observable<Product> {

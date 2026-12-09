@@ -1,4 +1,4 @@
-﻿import { Component, OnInit, inject, signal } from '@angular/core';
+﻿import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { CartService } from '../../core/services/cart.service';
@@ -51,8 +51,12 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
                   </div>
 
                   <div class="cart-product-info">
-                    <h2>{{ item.productName }}</h2>
-                    <p>Price: &#8377;{{ item.price | number:'1.2-2' }}</p>
+                    <h2>
+                      <a [routerLink]="['/products', item.productId]" class="product-title-link">
+                        {{ item.productName }}
+                      </a>
+                    </h2>
+                    <p>Unit Price: &#8377;{{ item.price | number:'1.2-2' }}</p>
 
                     <div class="quantity-controls">
                       <button
@@ -74,6 +78,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
                   </div>
 
                   <div class="cart-item-end">
+                    <span>Subtotal</span>
                     <strong>&#8377;{{ item.subtotal | number:'1.2-2' }}</strong>
                     <button
                       type="button"
@@ -90,8 +95,12 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
             <aside class="cart-summary">
               <h2>Order Summary</h2>
               <div class="summary-row">
-                <span>Items</span>
+                <span>Products</span>
                 <strong>{{ currentCart.items.length }}</strong>
+              </div>
+              <div class="summary-row">
+                <span>Total Units</span>
+                <strong>{{ totalUnits() }}</strong>
               </div>
               <div class="summary-row total-row">
                 <span>Total</span>
@@ -101,7 +110,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
               <button
                 type="button"
                 class="checkout-button"
-                [disabled]="placingOrder()"
+                [disabled]="placingOrder() || clearingCart()"
                 (click)="placeOrder()">
                 {{ placingOrder() ? 'Placing Order...' : 'Place Order' }}
               </button>
@@ -109,9 +118,9 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
               <button
                 type="button"
                 class="clear-cart-button"
-                [disabled]="placingOrder()"
+                [disabled]="placingOrder() || clearingCart()"
                 (click)="clearCart()">
-                Clear Cart
+                {{ clearingCart() ? 'Clearing...' : 'Clear Cart' }}
               </button>
 
               <p class="checkout-note">
@@ -130,8 +139,12 @@ export class CartComponent implements OnInit {
   private router = inject(Router);
 
   cart = signal<CartResponse | null>(null);
+  totalUnits = computed(() =>
+    (this.cart()?.items ?? []).reduce((sum, item) => sum + item.quantity, 0)
+  );
   loading = signal(true);
   placingOrder = signal(false);
+  clearingCart = signal(false);
   updatingItemId = signal<number | null>(null);
   errorMessage = signal('');
   message = signal('');
@@ -162,7 +175,11 @@ export class CartComponent implements OnInit {
   }
 
   updateQuantity(item: CartItem, quantity: number): void {
-    if (quantity < 1) return;
+    if (quantity < 1) {
+      this.messageIsError.set(true);
+      this.message.set('Quantity must be at least 1.');
+      return;
+    }
 
     this.updatingItemId.set(item.cartItemId);
     this.message.set('');
@@ -210,15 +227,18 @@ export class CartComponent implements OnInit {
   }
 
   clearCart(): void {
+    this.clearingCart.set(true);
     this.message.set('');
     this.messageIsError.set(false);
 
     this.cartService.clearCart().subscribe({
       next: () => {
+        this.clearingCart.set(false);
         this.message.set('Cart cleared successfully.');
         this.loadCart();
       },
       error: error => {
+        this.clearingCart.set(false);
         this.messageIsError.set(true);
         this.message.set(
           typeof error.error === 'string'

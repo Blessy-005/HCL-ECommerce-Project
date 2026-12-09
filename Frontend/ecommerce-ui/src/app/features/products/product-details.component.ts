@@ -1,10 +1,11 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
 import { ProductService } from '../../core/services/product.service';
 import { CartService } from '../../core/services/cart.service';
 import { AuthService } from '../../core/services/auth.service';
-import { Product } from '../../core/models/product.model';
+import { Product, ProductInventory } from '../../core/models/product.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
 import { ActiveStatusPipe } from '../../shared/pipes/active-status.pipe';
 import { StatusHighlightDirective } from '../../shared/directives/status-highlight.directive';
@@ -50,6 +51,16 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
             <p>Product ID: <strong>#{{ item.productId }}</strong></p>
             <p>Category: <strong>{{ item.categoryName || item.category?.categoryName || 'General' }}</strong></p>
             <p>Price: <strong>&#8377;{{ item.price | number:'1.2-2' }}</strong></p>
+            <p>
+              Availability:
+              @if (inventory(); as stock) {
+                <strong [class]="stock.stockQuantity > 0 ? 'status-paid' : 'status-cancelled'">
+                  {{ stock.stockQuantity > 0 ? ('In Stock (' + stock.stockQuantity + ' available)') : 'Out of Stock' }}
+                </strong>
+              } @else {
+                <strong>Stock information unavailable</strong>
+              }
+            </p>
             @if (item.createdAt) {
               <p>Added On: <strong>{{ item.createdAt | date:'medium' }}</strong></p>
             }
@@ -62,13 +73,33 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
           }
 
           <div class="form-actions">
+            <div class="quantity-controls" aria-label="Select quantity">
+              <button
+                type="button"
+                aria-label="Decrease quantity"
+                [disabled]="selectedQuantity() <= 1 || addingToCart()"
+                (click)="changeQuantity(selectedQuantity() - 1)">
+                &#8722;
+              </button>
+              <strong>{{ selectedQuantity() }}</strong>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                [disabled]="addingToCart() || (inventory() !== null && selectedQuantity() >= (inventory()?.stockQuantity ?? 0))"
+                (click)="changeQuantity(selectedQuantity() + 1)">
+                +
+              </button>
+            </div>
+
             <button
               type="button"
               class="primary-btn"
-              [disabled]="addingToCart()"
+              [disabled]="addingToCart() || item.isActive === false || inventory()?.stockQuantity === 0"
               (click)="addToCart(item.productId)">
               {{ addingToCart() ? 'Adding...' : 'Add to Cart' }}
             </button>
+
+            <a routerLink="/cart" class="secondary-btn link-btn">View Cart</a>
 
             @if (auth.currentUser?.role === 'Admin') {
               <a [routerLink]="['/admin/products/edit', item.productId]" class="secondary-btn link-btn">
@@ -90,6 +121,8 @@ export class ProductDetailsComponent implements OnInit {
   auth = inject(AuthService);
 
   product = signal<Product | null>(null);
+  inventory = signal<ProductInventory | null>(null);
+  selectedQuantity = signal(1);
   loading = signal(true);
   addingToCart = signal(false);
   errorMessage = signal('');
@@ -104,9 +137,13 @@ export class ProductDetailsComponent implements OnInit {
       return;
     }
 
-    this.productService.getProductById(id).subscribe({
-      next: response => {
-        this.product.set(response);
+    forkJoin({
+      product: this.productService.getProductById(id),
+      stock: this.productService.getProductStock(id).pipe(catchError(() => of(null)))
+    }).subscribe({
+      next: ({ product, stock }) => {
+        this.product.set(product);
+        this.inventory.set(stock);
         this.loading.set(false);
       },
       error: error => {
@@ -122,12 +159,23 @@ export class ProductDetailsComponent implements OnInit {
     });
   }
 
+  changeQuantity(nextQuantity: number): void {
+    if (nextQuantity < 1) {
+      return;
+    }
+    const maxStock = this.inventory()?.stockQuantity;
+    if (maxStock != null && nextQuantity > maxStock) {
+      return;
+    }
+    this.selectedQuantity.set(nextQuantity);
+  }
+
   addToCart(productId: number): void {
     this.addingToCart.set(true);
     this.cartMessage.set('');
     this.cartError.set(false);
 
-    this.cartService.addItem(productId, 1).subscribe({
+    this.cartService.addItem(productId, this.selectedQuantity()).subscribe({
       next: () => {
         this.addingToCart.set(false);
         this.cartMessage.set('Product added to your cart successfully!');
