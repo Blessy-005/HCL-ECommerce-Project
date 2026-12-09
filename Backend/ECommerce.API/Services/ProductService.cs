@@ -78,6 +78,35 @@ public class ProductService : IProductService
         return products.Select(MapToDto).ToList();
     }
 
+    public async Task<ServiceResult<IEnumerable<ProductResponseDto>>> FilterAsync(ProductQueryParameters query)
+    {
+        if (query == null || !query.HasAnyFilter())
+            return ServiceResult<IEnumerable<ProductResponseDto>>.Ok(await GetAllAsync());
+
+        if (query.CategoryId.HasValue && query.CategoryId.Value <= 0)
+            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("CategoryId must be greater than zero.");
+
+        if (query.MinPrice.HasValue && query.MinPrice.Value < 0)
+            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("Minimum price cannot be negative.");
+
+        if (query.MaxPrice.HasValue && query.MaxPrice.Value < 0)
+            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("Maximum price cannot be negative.");
+
+        if (query.MinPrice.HasValue && query.MaxPrice.HasValue && query.MinPrice.Value > query.MaxPrice.Value)
+            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("Minimum price cannot exceed maximum price.");
+
+        var normalized = new ProductQueryParameters
+        {
+            Search = query.Search?.Trim(),
+            CategoryId = query.CategoryId,
+            MinPrice = query.MinPrice,
+            MaxPrice = query.MaxPrice
+        };
+
+        var products = await _productRepository.FilterAsync(normalized);
+        return ServiceResult<IEnumerable<ProductResponseDto>>.Ok(products.Select(MapToDto).ToList());
+    }
+
     public async Task<ServiceResult<ProductResponseDto>> GetByIdAsync(int id)
     {
         if (id <= 0)

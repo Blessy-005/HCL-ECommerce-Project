@@ -1,4 +1,5 @@
 using ECommerce.API.Data;
+using ECommerce.API.DTOs.Products;
 using ECommerce.API.Models;
 using ECommerce.API.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -24,14 +25,14 @@ public class ProductRepository : IProductRepository
             .ToListAsync();
     }
 
-    public async Task<List<Product>> SearchAsync(string? search)
+    private IQueryable<Product> BuildFilteredQuery(ProductQueryParameters parameters)
     {
         var query = _context.Products
             .AsNoTracking()
             .Include(p => p.Category)
             .AsQueryable();
 
-        var trimmedSearch = search?.Trim();
+        var trimmedSearch = parameters.Search?.Trim();
         if (!string.IsNullOrEmpty(trimmedSearch))
         {
             var pattern = $"%{trimmedSearch}%";
@@ -40,7 +41,53 @@ public class ProductRepository : IProductRepository
                 (p.Description != null && EF.Functions.Like(p.Description, pattern)));
         }
 
-        return await query
+        if (parameters.CategoryId.HasValue)
+        {
+            var categoryId = parameters.CategoryId.Value;
+            query = query.Where(p => p.CategoryId == categoryId);
+        }
+
+        var isSqlite = _context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite";
+
+        if (parameters.MinPrice.HasValue)
+        {
+            var minPrice = parameters.MinPrice.Value;
+            if (isSqlite)
+            {
+                var minDouble = (double)minPrice;
+                query = query.Where(p => (double)p.Price >= minDouble);
+            }
+            else
+            {
+                query = query.Where(p => p.Price >= minPrice);
+            }
+        }
+
+        if (parameters.MaxPrice.HasValue)
+        {
+            var maxPrice = parameters.MaxPrice.Value;
+            if (isSqlite)
+            {
+                var maxDouble = (double)maxPrice;
+                query = query.Where(p => (double)p.Price <= maxDouble);
+            }
+            else
+            {
+                query = query.Where(p => p.Price <= maxPrice);
+            }
+        }
+
+        return query;
+    }
+
+    public Task<List<Product>> SearchAsync(string? search)
+    {
+        return FilterAsync(new ProductQueryParameters { Search = search });
+    }
+
+    public async Task<List<Product>> FilterAsync(ProductQueryParameters parameters)
+    {
+        return await BuildFilteredQuery(parameters)
             .OrderBy(p => p.ProductName)
             .ThenBy(p => p.ProductId)
             .ToListAsync();

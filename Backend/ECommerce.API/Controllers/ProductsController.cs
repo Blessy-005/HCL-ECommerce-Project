@@ -20,12 +20,21 @@ public class ProductsController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<IEnumerable<ProductResponseDto>>> GetProducts(
-        [FromQuery] string? search = null)
+        [FromQuery] ProductQueryParameters? query = null)
     {
-        var products = string.IsNullOrWhiteSpace(search)
-            ? await _productService.GetAllAsync()
-            : await _productService.SearchAsync(search);
-        return Ok(products);
+        if (query == null || !query.HasAnyFilter())
+        {
+            var products = await _productService.GetAllAsync();
+            return Ok(products);
+        }
+
+        var result = await _productService.FilterAsync(query);
+        return result.Status switch
+        {
+            ServiceStatus.Ok => Ok(result.Data),
+            ServiceStatus.BadRequest => BadRequest(result.ErrorMessage),
+            _ => StatusCode(500)
+        };
     }
 
     [HttpGet("{id:int}")]
