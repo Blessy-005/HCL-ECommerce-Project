@@ -117,4 +117,41 @@ describe('CartComponent', () => {
     expect(orderServiceMock.placeOrder).toHaveBeenCalled();
     expect(navigateSpy).toHaveBeenCalledWith(['/order-confirmation', 99]);
   });
+
+  it('should decrease quantity, validate minimum quantity, remove item, and clear cart', () => {
+    const decrementedCart: CartResponse = {
+      ...sampleCart,
+      items: [{ ...sampleCart.items[0], quantity: 1, subtotal: 1500 }],
+      totalAmount: 1500
+    };
+    const emptyCart: CartResponse = { cartId: 1, items: [], totalAmount: 0 };
+
+    const fixture = TestBed.createComponent(CartComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    // Invalid zero quantity rejected on client before API call
+    component.updateQuantity(sampleCart.items[0], 0);
+    expect(component.messageIsError()).toBe(true);
+    expect(component.message()).toBe('Quantity must be at least 1.');
+    expect(cartServiceMock.updateItem).not.toHaveBeenCalled();
+
+    // Decrease quantity updates cart & summary
+    cartServiceMock.updateItem.mockReturnValue(of(decrementedCart).pipe(tap(c => cartSubject.next(c))));
+    component.updateQuantity(sampleCart.items[0], 1);
+    expect(component.cart()?.totalAmount).toBe(1500);
+
+    // Remove item triggers switchMap reload
+    cartServiceMock.removeItem.mockReturnValue(of('Removed'));
+    cartServiceMock.getCart.mockReturnValue(of(emptyCart).pipe(tap(c => cartSubject.next(c))));
+    component.removeItem(11);
+    expect(cartServiceMock.removeItem).toHaveBeenCalledWith(11);
+    expect(component.cart()?.items).toEqual([]);
+
+    // Clear cart empties items
+    cartServiceMock.clearCart.mockReturnValue(of('Cleared'));
+    component.clearCart();
+    expect(cartServiceMock.clearCart).toHaveBeenCalled();
+    expect(component.message()).toBe('Cart cleared successfully.');
+  });
 });

@@ -87,4 +87,34 @@ describe('ProductDetailsComponent', () => {
     fixture2.detectChanges();
     expect(fixture2.componentInstance.errorMessage()).toBe('Product not found.');
   });
+
+  it('should display stock availability, update selected quantity within stock, and disable Add when out of stock', async () => {
+    await configure('2');
+    const fixture = TestBed.createComponent(ProductDetailsComponent);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('In Stock (15 available)');
+    fixture.componentInstance.changeQuantity(3);
+    expect(fixture.componentInstance.selectedQuantity()).toBe(3);
+
+    fixture.componentInstance.addToCart(2);
+    expect(cartServiceMock.addItem).toHaveBeenCalledWith(2, 3);
+
+    await TestBed.resetTestingModule();
+    await configure('2');
+    productServiceMock.getProductStock.mockReturnValue(of({
+      inventoryId: 1,
+      productId: 2,
+      productName: 'Wireless Mouse',
+      stockQuantity: 0,
+      lastUpdated: '2026-12-08T10:00:00Z'
+    }));
+
+    const outOfStockFixture = TestBed.createComponent(ProductDetailsComponent);
+    outOfStockFixture.detectChanges();
+    const outText = (outOfStockFixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(outText).toContain('Out of Stock');
+    const addButton = (outOfStockFixture.nativeElement as HTMLElement).querySelector('.primary-btn') as HTMLButtonElement;
+    expect(addButton.disabled).toBe(true);
+  });
 });

@@ -63,4 +63,60 @@ describe('CartService', () => {
     expect(req.request.responseType).toBe('text');
     req.flush('Cleared');
   });
+
+  it('should emit reactive cart state updates across observables on cart actions', () => {
+    const counts: number[] = [];
+    const totals: number[] = [];
+    const nonEmptyIds: number[] = [];
+
+    service.cartItemCount$.subscribe(c => counts.push(c));
+    service.cartTotal$.subscribe(t => totals.push(t));
+    service.nonEmptyCart$.subscribe(c => nonEmptyIds.push(c.cartId));
+
+    const filledCart: CartResponse = {
+      cartId: 10,
+      items: [
+        { cartItemId: 1, productId: 5, productName: 'Mouse', price: 500, quantity: 2, subtotal: 1000 },
+        { cartItemId: 2, productId: 6, productName: 'Pad', price: 300, quantity: 1, subtotal: 300 }
+      ],
+      totalAmount: 1300
+    };
+
+    service.addItem(5, 2).subscribe();
+    httpMock.expectOne('http://127.0.0.1:5006/api/cart/items').flush(filledCart);
+
+    expect(counts[counts.length - 1]).toBe(3);
+    expect(totals[totals.length - 1]).toBe(1300);
+    expect(nonEmptyIds).toEqual([10]);
+
+    service.removeItem(2).subscribe();
+    httpMock.expectOne('http://127.0.0.1:5006/api/cart/items/2').flush('Removed');
+    expect(counts[counts.length - 1]).toBe(2);
+    expect(totals[totals.length - 1]).toBe(1000);
+
+    service.clearCart().subscribe();
+    httpMock.expectOne('http://127.0.0.1:5006/api/cart').flush('Cleared');
+    expect(counts[counts.length - 1]).toBe(0);
+    expect(totals[totals.length - 1]).toBe(0);
+  });
+
+  it('should handle batch item removal with mergeMap and emit action errors', () => {
+    const errors: string[] = [];
+    service.cartActionError$.subscribe(msg => errors.push(msg));
+
+    service.removeItemsBatch([11, 12]).subscribe(results => {
+      expect(results).toEqual(['Removed 11', 'Removed 12']);
+    });
+
+    const req1 = httpMock.expectOne('http://127.0.0.1:5006/api/cart/items/11');
+    const req2 = httpMock.expectOne('http://127.0.0.1:5006/api/cart/items/12');
+    req1.flush('Removed 11');
+    req2.flush('Removed 12');
+
+    service.addItem(1, 50).subscribe({ error: () => {} });
+    const errReq = httpMock.expectOne('http://127.0.0.1:5006/api/cart/items');
+    errReq.flush('Only 5 units are currently available.', { status: 409, statusText: 'Conflict' });
+
+    expect(errors).toEqual(['Only 5 units are currently available.']);
+  });
 });

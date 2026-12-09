@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { vi } from 'vitest';
 import { NavbarComponent } from './navbar.component';
 import { AuthService } from '../../core/services/auth.service';
+import { CartService } from '../../core/services/cart.service';
 
 describe('NavbarComponent', () => {
   beforeEach(() => {
@@ -81,5 +82,32 @@ describe('NavbarComponent', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('Categories');
     expect(text).toContain('Manage Products');
+    expect(text).toContain('Cart (0)');
+  });
+
+  it('should reset shared reactive cart state when logging out', async () => {
+    localStorage.setItem('ecommerce_user', JSON.stringify({
+      userId: 1,
+      fullName: 'Alice Customer',
+      email: 'alice@example.com',
+      role: 'Customer',
+      token: 'jwt-token'
+    }));
+
+    await TestBed.configureTestingModule({
+      imports: [NavbarComponent],
+      providers: [provideRouter([]), provideHttpClient()]
+    }).compileComponents();
+
+    const cartService = TestBed.inject(CartService);
+    const resetSpy = vi.spyOn(cartService, 'resetCartState');
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(NavbarComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.logout();
+
+    expect(resetSpy).toHaveBeenCalled();
   });
 });
