@@ -11,7 +11,10 @@ import { CartService } from '../../core/services/cart.service';
 describe('ProductsComponent', () => {
   let productServiceMock: { discoverProducts: ReturnType<typeof vi.fn> };
   let categoryServiceMock: { getCategories: ReturnType<typeof vi.fn> };
-  let cartServiceMock: { addItem: ReturnType<typeof vi.fn> };
+  let cartServiceMock: {
+    getCart: ReturnType<typeof vi.fn>;
+    addItem: ReturnType<typeof vi.fn>;
+  };
 
   const sampleCategories = [
     { categoryId: 1, categoryName: 'Electronics', description: null, isActive: true },
@@ -31,7 +34,10 @@ describe('ProductsComponent', () => {
   beforeEach(async () => {
     productServiceMock = { discoverProducts: vi.fn() };
     categoryServiceMock = { getCategories: vi.fn().mockReturnValue(of(sampleCategories)) };
-    cartServiceMock = { addItem: vi.fn() };
+    cartServiceMock = {
+      getCart: vi.fn().mockReturnValue(of({ cartId: 1, items: [], totalAmount: 0 })),
+      addItem: vi.fn()
+    };
 
     await TestBed.configureTestingModule({
       imports: [ProductsComponent],

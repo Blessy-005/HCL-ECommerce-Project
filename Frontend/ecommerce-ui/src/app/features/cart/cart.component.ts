@@ -1,6 +1,8 @@
-﻿import { Component, OnInit, computed, inject, signal } from '@angular/core';
+﻿import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { map, switchMap } from 'rxjs';
 import { CartService } from '../../core/services/cart.service';
 import { OrderService } from '../../core/services/order.service';
 import { CartResponse, CartItem } from '../../core/models/cart.model';
@@ -94,18 +96,20 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 
             <aside class="cart-summary">
               <h2>Order Summary</h2>
-              <div class="summary-row">
-                <span>Products</span>
-                <strong>{{ currentCart.items.length }}</strong>
-              </div>
-              <div class="summary-row">
-                <span>Total Units</span>
-                <strong>{{ totalUnits() }}</strong>
-              </div>
-              <div class="summary-row total-row">
-                <span>Total</span>
-                <strong>&#8377;{{ currentCart.totalAmount | number:'1.2-2' }}</strong>
-              </div>
+              @if (cartSummary$ | async; as summary) {
+                <div class="summary-row">
+                  <span>Products</span>
+                  <strong>{{ summary.items.length }}</strong>
+                </div>
+                <div class="summary-row">
+                  <span>Total Units</span>
+                  <strong>{{ summary.itemCount }}</strong>
+                </div>
+                <div class="summary-row total-row">
+                  <span>Total</span>
+                  <strong>&#8377;{{ summary.totalAmount | number:'1.2-2' }}</strong>
+                </div>
+              }
 
               <button
                 type="button"
@@ -137,11 +141,10 @@ export class CartComponent implements OnInit {
   private cartService = inject(CartService);
   private orderService = inject(OrderService);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   cart = signal<CartResponse | null>(null);
-  totalUnits = computed(() =>
-    (this.cart()?.items ?? []).reduce((sum, item) => sum + item.quantity, 0)
-  );
+  cartSummary$ = this.cartService.cartSummary$;
   loading = signal(true);
   placingOrder = signal(false);
   clearingCart = signal(false);
@@ -151,6 +154,14 @@ export class CartComponent implements OnInit {
   messageIsError = signal(false);
 
   ngOnInit(): void {
+    this.cartService.cart$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(sharedCart => {
+        if (sharedCart) {
+          this.cart.set(sharedCart);
+        }
+      });
+
     this.loadCart();
   }
 
@@ -158,20 +169,23 @@ export class CartComponent implements OnInit {
     this.loading.set(true);
     this.errorMessage.set('');
 
-    this.cartService.getCart().subscribe({
-      next: response => {
-        this.cart.set(response);
-        this.loading.set(false);
-      },
-      error: error => {
-        this.errorMessage.set(
-          error.status === 401
-            ? 'Please log in to view your cart.'
-            : 'Unable to load your cart. Please check whether the API is running.'
-        );
-        this.loading.set(false);
-      }
-    });
+    this.cartService
+      .getCart()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: response => {
+          this.cart.set(response);
+          this.loading.set(false);
+        },
+        error: error => {
+          this.errorMessage.set(
+            error.status === 401
+              ? 'Please log in to view your cart.'
+              : 'Unable to load your cart. Please check whether the API is running.'
+          );
+          this.loading.set(false);
+        }
+      });
   }
 
   updateQuantity(item: CartItem, quantity: number): void {
@@ -185,22 +199,25 @@ export class CartComponent implements OnInit {
     this.message.set('');
     this.messageIsError.set(false);
 
-    this.cartService.updateItem(item.cartItemId, quantity).subscribe({
-      next: response => {
-        this.updatingItemId.set(null);
-        this.cart.set(response);
-        this.message.set('Cart quantity updated.');
-      },
-      error: error => {
-        this.updatingItemId.set(null);
-        this.messageIsError.set(true);
-        this.message.set(
-          typeof error.error === 'string'
-            ? error.error
-            : 'Unable to update quantity.'
-        );
-      }
-    });
+    this.cartService
+      .updateItem(item.cartItemId, quantity)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: response => {
+          this.updatingItemId.set(null);
+          this.cart.set(response);
+          this.message.set('Cart quantity updated.');
+        },
+        error: error => {
+          this.updatingItemId.set(null);
+          this.messageIsError.set(true);
+          this.message.set(
+            typeof error.error === 'string'
+              ? error.error
+              : 'Unable to update quantity.'
+          );
+        }
+      });
   }
 
   removeItem(cartItemId: number): void {
@@ -208,22 +225,28 @@ export class CartComponent implements OnInit {
     this.message.set('');
     this.messageIsError.set(false);
 
-    this.cartService.removeItem(cartItemId).subscribe({
-      next: () => {
-        this.updatingItemId.set(null);
-        this.message.set('Product removed from cart.');
-        this.loadCart();
-      },
-      error: error => {
-        this.updatingItemId.set(null);
-        this.messageIsError.set(true);
-        this.message.set(
-          typeof error.error === 'string'
-            ? error.error
-            : 'Unable to remove product.'
-        );
-      }
-    });
+    this.cartService
+      .removeItem(cartItemId)
+      .pipe(
+        switchMap(() => this.cartService.getCart()),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: updatedCart => {
+          this.updatingItemId.set(null);
+          this.cart.set(updatedCart);
+          this.message.set('Product removed from cart.');
+        },
+        error: error => {
+          this.updatingItemId.set(null);
+          this.messageIsError.set(true);
+          this.message.set(
+            typeof error.error === 'string'
+              ? error.error
+              : 'Unable to remove product.'
+          );
+        }
+      });
   }
 
   clearCart(): void {
@@ -231,22 +254,28 @@ export class CartComponent implements OnInit {
     this.message.set('');
     this.messageIsError.set(false);
 
-    this.cartService.clearCart().subscribe({
-      next: () => {
-        this.clearingCart.set(false);
-        this.message.set('Cart cleared successfully.');
-        this.loadCart();
-      },
-      error: error => {
-        this.clearingCart.set(false);
-        this.messageIsError.set(true);
-        this.message.set(
-          typeof error.error === 'string'
-            ? error.error
-            : 'Unable to clear cart.'
-        );
-      }
-    });
+    this.cartService
+      .clearCart()
+      .pipe(
+        map(() => ({ cartId: this.cart()?.cartId ?? 0, items: [], totalAmount: 0 })),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: emptyCart => {
+          this.clearingCart.set(false);
+          this.cart.set(emptyCart);
+          this.message.set('Cart cleared successfully.');
+        },
+        error: error => {
+          this.clearingCart.set(false);
+          this.messageIsError.set(true);
+          this.message.set(
+            typeof error.error === 'string'
+              ? error.error
+              : 'Unable to clear cart.'
+          );
+        }
+      });
   }
 
   placeOrder(): void {
@@ -256,20 +285,24 @@ export class CartComponent implements OnInit {
     this.message.set('');
     this.messageIsError.set(false);
 
-    this.orderService.placeOrder().subscribe({
-      next: order => {
-        this.placingOrder.set(false);
-        void this.router.navigate(['/order-confirmation', order.orderId]);
-      },
-      error: error => {
-        this.placingOrder.set(false);
-        this.messageIsError.set(true);
-        this.message.set(
-          typeof error.error === 'string'
-            ? error.error
-            : 'Unable to place order. Please try again.'
-        );
-      }
-    });
+    this.orderService
+      .placeOrder()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: order => {
+          this.placingOrder.set(false);
+          this.cartService.resetCartState();
+          void this.router.navigate(['/order-confirmation', order.orderId]);
+        },
+        error: error => {
+          this.placingOrder.set(false);
+          this.messageIsError.set(true);
+          this.message.set(
+            typeof error.error === 'string'
+              ? error.error
+              : 'Unable to place order. Please try again.'
+          );
+        }
+      });
   }
 }

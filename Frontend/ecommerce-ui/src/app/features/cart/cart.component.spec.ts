@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
-import { of } from 'rxjs';
+import { BehaviorSubject, map, of, tap } from 'rxjs';
 import { vi } from 'vitest';
 import { CartComponent } from './cart.component';
 import { CartService } from '../../core/services/cart.service';
@@ -9,11 +9,16 @@ import { OrderService } from '../../core/services/order.service';
 import { CartResponse } from '../../core/models/cart.model';
 
 describe('CartComponent', () => {
+  let cartSubject: BehaviorSubject<CartResponse | null>;
   let cartServiceMock: {
+    cart$: ReturnType<BehaviorSubject<CartResponse | null>['asObservable']>;
+    cartItemCount$: ReturnType<BehaviorSubject<CartResponse | null>['pipe']>;
+    cartSummary$: ReturnType<BehaviorSubject<CartResponse | null>['pipe']>;
     getCart: ReturnType<typeof vi.fn>;
     updateItem: ReturnType<typeof vi.fn>;
     removeItem: ReturnType<typeof vi.fn>;
     clearCart: ReturnType<typeof vi.fn>;
+    resetCartState: ReturnType<typeof vi.fn>;
   };
   let orderServiceMock: { placeOrder: ReturnType<typeof vi.fn> };
 
@@ -33,11 +38,24 @@ describe('CartComponent', () => {
   };
 
   beforeEach(async () => {
+    cartSubject = new BehaviorSubject<CartResponse | null>(null);
     cartServiceMock = {
-      getCart: vi.fn().mockReturnValue(of(sampleCart)),
+      cart$: cartSubject.asObservable(),
+      cartItemCount$: cartSubject.pipe(
+        map(cart => (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0))
+      ),
+      cartSummary$: cartSubject.pipe(
+        map(cart => ({
+          items: cart?.items ?? [],
+          itemCount: (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0),
+          totalAmount: cart?.totalAmount ?? 0
+        }))
+      ),
+      getCart: vi.fn().mockImplementation(() => of(sampleCart).pipe(tap(c => cartSubject.next(c)))),
       updateItem: vi.fn(),
       removeItem: vi.fn(),
-      clearCart: vi.fn()
+      clearCart: vi.fn(),
+      resetCartState: vi.fn().mockImplementation(() => cartSubject.next(null))
     };
     orderServiceMock = { placeOrder: vi.fn() };
 
@@ -67,7 +85,7 @@ describe('CartComponent', () => {
       items: [{ ...sampleCart.items[0], quantity: 3, subtotal: 4500 }],
       totalAmount: 4500
     };
-    cartServiceMock.updateItem.mockReturnValue(of(updatedCart));
+    cartServiceMock.updateItem.mockReturnValue(of(updatedCart).pipe(tap(c => cartSubject.next(c))));
 
     const fixture = TestBed.createComponent(CartComponent);
     const component = fixture.componentInstance;

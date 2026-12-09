@@ -265,6 +265,13 @@ export class ProductsComponent implements OnInit {
   ngOnInit(): void {
     this.loadCategories();
     this.setupDiscoveryStream();
+    this.cartService
+      .getCart()
+      .pipe(
+        catchError(() => of(null)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe();
   }
 
   private loadCategories(): void {
