@@ -19,9 +19,12 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<ProductResponseDto>>> GetProducts()
+    public async Task<ActionResult<IEnumerable<ProductResponseDto>>> GetProducts(
+        [FromQuery] string? search = null)
     {
-        var products = await _productService.GetAllAsync();
+        var products = string.IsNullOrWhiteSpace(search)
+            ? await _productService.GetAllAsync()
+            : await _productService.SearchAsync(search);
         return Ok(products);
     }
 

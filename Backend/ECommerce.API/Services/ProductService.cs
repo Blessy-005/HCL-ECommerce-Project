@@ -69,6 +69,15 @@ public class ProductService : IProductService
         return products.Select(MapToDto).ToList();
     }
 
+    public async Task<IEnumerable<ProductResponseDto>> SearchAsync(string? search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+            return await GetAllAsync();
+
+        var products = await _productRepository.SearchAsync(search.Trim());
+        return products.Select(MapToDto).ToList();
+    }
+
     public async Task<ServiceResult<ProductResponseDto>> GetByIdAsync(int id)
     {
         if (id <= 0)

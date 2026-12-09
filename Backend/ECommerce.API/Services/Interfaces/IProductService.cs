@@ -6,6 +6,7 @@ namespace ECommerce.API.Services.Interfaces;
 public interface IProductService
 {
     Task<IEnumerable<ProductResponseDto>> GetAllAsync();
+    Task<IEnumerable<ProductResponseDto>> SearchAsync(string? search);
     Task<ServiceResult<ProductResponseDto>> GetByIdAsync(int id);
     Task<ServiceResult<ProductResponseDto>> CreateAsync(CreateProductDto request);
     Task<ServiceResult<bool>> UpdateAsync(int id, UpdateProductDto request);
