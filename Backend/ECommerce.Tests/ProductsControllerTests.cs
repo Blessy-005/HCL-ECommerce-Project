@@ -80,9 +80,15 @@ public class ProductsControllerTests : IDisposable
         var result = await _controller.GetProducts();
 
         var okResult = Assert.IsType<OkObjectResult>(result.Result);
-        var products = Assert.IsType<IEnumerable<ProductResponseDto>>(okResult.Value, exactMatch: false).ToList();
+        var paged = Assert.IsType<PagedProductResponseDto>(okResult.Value);
+        var products = paged.Items.ToList();
 
         Assert.Single(products);
+        Assert.Equal(1, paged.TotalCount);
+        Assert.Equal(1, paged.TotalPages);
+        Assert.Equal(1, paged.CurrentPage);
+        Assert.False(paged.HasPreviousPage);
+        Assert.False(paged.HasNextPage);
         Assert.Equal("Wireless Mouse", products[0].ProductName);
         Assert.Equal("Electronics", products[0].CategoryName);
         Assert.Equal("Electronics", products[0].Category?.CategoryName);

@@ -78,33 +78,93 @@ public class ProductService : IProductService
         return products.Select(MapToDto).ToList();
     }
 
+    private static string? ValidateQueryParameters(ProductQueryParameters query, out ProductQueryParameters normalized)
+    {
+        normalized = new ProductQueryParameters();
+
+        if (query.CategoryId.HasValue && query.CategoryId.Value <= 0)
+            return "CategoryId must be greater than zero.";
+
+        if (query.MinPrice.HasValue && query.MinPrice.Value < 0)
+            return "Minimum price cannot be negative.";
+
+        if (query.MaxPrice.HasValue && query.MaxPrice.Value < 0)
+            return "Maximum price cannot be negative.";
+
+        if (query.MinPrice.HasValue && query.MaxPrice.HasValue && query.MinPrice.Value > query.MaxPrice.Value)
+            return "Minimum price cannot exceed maximum price.";
+
+        if (query.PageNumber < 1)
+            return "Page number must be at least 1.";
+
+        if (query.PageSize < 1 || query.PageSize > ProductQueryParameters.MaxPageSize)
+            return $"Page size must be between 1 and {ProductQueryParameters.MaxPageSize}.";
+
+        var sortBy = string.IsNullOrWhiteSpace(query.SortBy)
+            ? "name"
+            : query.SortBy.Trim().ToLowerInvariant();
+        if (sortBy is not ("name" or "price"))
+            return "SortBy must be 'name' or 'price'.";
+
+        var sortOrder = string.IsNullOrWhiteSpace(query.SortOrder)
+            ? "asc"
+            : query.SortOrder.Trim().ToLowerInvariant();
+        if (sortOrder is not ("asc" or "desc"))
+            return "SortOrder must be 'asc' or 'desc'.";
+
+        normalized = new ProductQueryParameters
+        {
+            Search = query.Search?.Trim(),
+            CategoryId = query.CategoryId,
+            MinPrice = query.MinPrice,
+            MaxPrice = query.MaxPrice,
+            SortBy = sortBy,
+            SortOrder = sortOrder,
+            PageNumber = query.PageNumber,
+            PageSize = query.PageSize
+        };
+
+        return null;
+    }
+
     public async Task<ServiceResult<IEnumerable<ProductResponseDto>>> FilterAsync(ProductQueryParameters query)
     {
         if (query == null || !query.HasAnyFilter())
             return ServiceResult<IEnumerable<ProductResponseDto>>.Ok(await GetAllAsync());
 
-        if (query.CategoryId.HasValue && query.CategoryId.Value <= 0)
-            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("CategoryId must be greater than zero.");
-
-        if (query.MinPrice.HasValue && query.MinPrice.Value < 0)
-            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("Minimum price cannot be negative.");
-
-        if (query.MaxPrice.HasValue && query.MaxPrice.Value < 0)
-            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("Maximum price cannot be negative.");
-
-        if (query.MinPrice.HasValue && query.MaxPrice.HasValue && query.MinPrice.Value > query.MaxPrice.Value)
-            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest("Minimum price cannot exceed maximum price.");
-
-        var normalized = new ProductQueryParameters
-        {
-            Search = query.Search?.Trim(),
-            CategoryId = query.CategoryId,
-            MinPrice = query.MinPrice,
-            MaxPrice = query.MaxPrice
-        };
+        var validationError = ValidateQueryParameters(query, out var normalized);
+        if (validationError != null)
+            return ServiceResult<IEnumerable<ProductResponseDto>>.BadRequest(validationError);
 
         var products = await _productRepository.FilterAsync(normalized);
         return ServiceResult<IEnumerable<ProductResponseDto>>.Ok(products.Select(MapToDto).ToList());
+    }
+
+    public async Task<ServiceResult<PagedProductResponseDto>> GetPagedAsync(ProductQueryParameters query)
+    {
+        query ??= new ProductQueryParameters();
+
+        var validationError = ValidateQueryParameters(query, out var normalized);
+        if (validationError != null)
+            return ServiceResult<PagedProductResponseDto>.BadRequest(validationError);
+
+        var (items, totalCount) = await _productRepository.GetPagedAsync(normalized);
+        var totalPages = totalCount == 0
+            ? 0
+            : (int)Math.Ceiling(totalCount / (double)normalized.PageSize);
+
+        var response = new PagedProductResponseDto
+        {
+            Items = items.Select(MapToDto).ToList(),
+            TotalCount = totalCount,
+            TotalPages = totalPages,
+            CurrentPage = normalized.PageNumber,
+            PageSize = normalized.PageSize,
+            HasPreviousPage = normalized.PageNumber > 1 && totalCount > 0,
+            HasNextPage = normalized.PageNumber < totalPages
+        };
+
+        return ServiceResult<PagedProductResponseDto>.Ok(response);
     }
 
     public async Task<ServiceResult<ProductResponseDto>> GetByIdAsync(int id)

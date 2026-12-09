@@ -80,6 +80,34 @@ public class ProductRepository : IProductRepository
         return query;
     }
 
+    private IQueryable<Product> ApplySorting(
+        IQueryable<Product> query,
+        string? sortBy,
+        string? sortOrder)
+    {
+        var normalizedSortBy = sortBy?.Trim().ToLowerInvariant();
+        var isDescending = string.Equals(sortOrder?.Trim(), "desc", StringComparison.OrdinalIgnoreCase);
+        var isSqlite = _context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite";
+
+        if (normalizedSortBy == "price")
+        {
+            if (isSqlite)
+            {
+                return isDescending
+                    ? query.OrderByDescending(p => (double)p.Price).ThenBy(p => p.ProductId)
+                    : query.OrderBy(p => (double)p.Price).ThenBy(p => p.ProductId);
+            }
+
+            return isDescending
+                ? query.OrderByDescending(p => p.Price).ThenBy(p => p.ProductId)
+                : query.OrderBy(p => p.Price).ThenBy(p => p.ProductId);
+        }
+
+        return isDescending
+            ? query.OrderByDescending(p => p.ProductName).ThenBy(p => p.ProductId)
+            : query.OrderBy(p => p.ProductName).ThenBy(p => p.ProductId);
+    }
+
     public Task<List<Product>> SearchAsync(string? search)
     {
         return FilterAsync(new ProductQueryParameters { Search = search });
@@ -87,10 +115,23 @@ public class ProductRepository : IProductRepository
 
     public async Task<List<Product>> FilterAsync(ProductQueryParameters parameters)
     {
-        return await BuildFilteredQuery(parameters)
-            .OrderBy(p => p.ProductName)
-            .ThenBy(p => p.ProductId)
+        var filtered = BuildFilteredQuery(parameters);
+        return await ApplySorting(filtered, parameters.SortBy, parameters.SortOrder)
             .ToListAsync();
+    }
+
+    public async Task<(List<Product> Items, int TotalCount)> GetPagedAsync(ProductQueryParameters parameters)
+    {
+        var filteredQuery = BuildFilteredQuery(parameters);
+        var totalCount = await filteredQuery.CountAsync();
+        var sortedQuery = ApplySorting(filteredQuery, parameters.SortBy, parameters.SortOrder);
+
+        var items = await sortedQuery
+            .Skip((parameters.PageNumber - 1) * parameters.PageSize)
+            .Take(parameters.PageSize)
+            .ToListAsync();
+
+        return (items, totalCount);
     }
 
     public async Task<Product?> GetByIdWithCategoryAsync(int id)

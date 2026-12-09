@@ -19,16 +19,10 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<ProductResponseDto>>> GetProducts(
+    public async Task<ActionResult<PagedProductResponseDto>> GetProducts(
         [FromQuery] ProductQueryParameters? query = null)
     {
-        if (query == null || !query.HasAnyFilter())
-        {
-            var products = await _productService.GetAllAsync();
-            return Ok(products);
-        }
-
-        var result = await _productService.FilterAsync(query);
+        var result = await _productService.GetPagedAsync(query ?? new ProductQueryParameters());
         return result.Status switch
         {
             ServiceStatus.Ok => Ok(result.Data),
