@@ -76,6 +76,14 @@ public class OrdersController : ControllerBase
         if (cart == null || cart.CartItems.Count == 0)
             return BadRequest("Your cart is empty.");
 
+        var invalidQuantityItem = cart.CartItems.FirstOrDefault(ci => ci.Quantity <= 0);
+        if (invalidQuantityItem != null)
+            return BadRequest("Cart item quantity must be greater than zero.");
+
+        var inactiveItem = cart.CartItems.FirstOrDefault(ci => !ci.Product.IsActive);
+        if (inactiveItem != null)
+            return BadRequest($"{inactiveItem.Product.ProductName} is currently unavailable.");
+
         await using var transaction =
             await _context.Database.BeginTransactionAsync();
 
