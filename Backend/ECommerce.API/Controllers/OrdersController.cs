@@ -46,6 +46,7 @@ public class OrdersController : ControllerBase
             TotalAmount = order.TotalAmount,
             Status = order.Status,
             DeliveryAddress = order.DeliveryAddress,
+            PaymentStatus = order.Payment?.PaymentStatus,
             Items = items
         };
     }
@@ -163,6 +164,7 @@ public class OrdersController : ControllerBase
                 TotalAmount = o.TotalAmount,
                 Status = o.Status,
                 DeliveryAddress = o.DeliveryAddress,
+                PaymentStatus = o.Payment != null ? o.Payment.PaymentStatus : null,
                 ItemCount = o.OrderItems.Count
             })
             .ToListAsync();
@@ -180,6 +182,7 @@ public class OrdersController : ControllerBase
             return Unauthorized();
 
         var order = await _context.Orders
+            .Include(o => o.Payment)
             .Include(o => o.OrderItems)
             .ThenInclude(oi => oi.Product)
             .FirstOrDefaultAsync(o =>
@@ -202,6 +205,7 @@ public class OrdersController : ControllerBase
             return Unauthorized();
 
         var order = await _context.Orders
+            .Include(o => o.Payment)
             .Include(o => o.OrderItems)
             .ThenInclude(oi => oi.Product)
             .FirstOrDefaultAsync(o =>

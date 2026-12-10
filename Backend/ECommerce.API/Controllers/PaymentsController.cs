@@ -26,6 +26,19 @@ public class PaymentsController : ControllerBase
         return int.TryParse(userId, out var id) ? id : null;
     }
 
+    private static PaymentResponseDto MapPayment(Payment payment)
+    {
+        return new PaymentResponseDto
+        {
+            PaymentId = payment.PaymentId,
+            OrderId = payment.OrderId,
+            Amount = payment.Amount,
+            PaymentMethod = payment.PaymentMethod,
+            PaymentStatus = payment.PaymentStatus,
+            PaymentDate = payment.PaymentDate
+        };
+    }
+
     // POST: api/payments
     [HttpPost]
     public async Task<ActionResult<PaymentResponseDto>> CreatePayment(
@@ -35,6 +48,12 @@ public class PaymentsController : ControllerBase
 
         if (userId == null)
             return Unauthorized();
+
+        if (request == null || request.OrderId <= 0)
+            return BadRequest("Valid OrderId is required.");
+
+        if (request.PaymentMethod is not ("UPI" or "Card" or "CashOnDelivery"))
+            return BadRequest("Payment method must be UPI, Card, or CashOnDelivery.");
 
         var order = await _context.Orders
             .FirstOrDefaultAsync(o =>
@@ -46,6 +65,9 @@ public class PaymentsController : ControllerBase
 
         if (order.Status == "Cancelled")
             return BadRequest("Payment cannot be created for a cancelled order.");
+
+        if (order.Status == "Completed")
+            return BadRequest("Order has already been paid.");
 
         var existingPayment = await _context.Payments
             .AnyAsync(p => p.OrderId == order.OrderId);
@@ -65,20 +87,10 @@ public class PaymentsController : ControllerBase
         _context.Payments.Add(payment);
         await _context.SaveChangesAsync();
 
-        var response = new PaymentResponseDto
-        {
-            PaymentId = payment.PaymentId,
-            OrderId = payment.OrderId,
-            Amount = payment.Amount,
-            PaymentMethod = payment.PaymentMethod,
-            PaymentStatus = payment.PaymentStatus,
-            PaymentDate = payment.PaymentDate
-        };
-
         return CreatedAtAction(
             nameof(GetPaymentByOrderId),
             new { orderId = payment.OrderId },
-            response);
+            MapPayment(payment));
     }
 
     // GET: api/payments/order/{orderId}
@@ -100,14 +112,52 @@ public class PaymentsController : ControllerBase
         if (payment == null)
             return NotFound("Payment not found.");
 
-        return Ok(new PaymentResponseDto
-        {
-            PaymentId = payment.PaymentId,
-            OrderId = payment.OrderId,
-            Amount = payment.Amount,
-            PaymentMethod = payment.PaymentMethod,
-            PaymentStatus = payment.PaymentStatus,
-            PaymentDate = payment.PaymentDate
-        });
+        return Ok(MapPayment(payment));
+    }
+
+    // PUT: api/payments/{id}/status
+    [HttpPut("{id:int}/status")]
+    public async Task<ActionResult<PaymentResponseDto>> UpdatePaymentStatus(
+        int id, [FromBody] UpdatePaymentStatusDto? request)
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        if (id <= 0)
+            return BadRequest("Invalid payment ID.");
+
+        var targetStatus = request?.PaymentStatus?.Trim();
+        if (targetStatus is not ("Completed" or "Failed"))
+            return BadRequest("Payment status must be Completed or Failed.");
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var payment = await _context.Payments
+            .Include(p => p.Order)
+            .FirstOrDefaultAsync(p =>
+                p.PaymentId == id &&
+                p.Order.UserId == userId.Value);
+
+        if (payment == null)
+            return NotFound("Payment not found.");
+
+        if (payment.Order.Status == "Cancelled")
+            return BadRequest("Payment cannot be updated for a cancelled order.");
+
+        if (payment.PaymentStatus == "Completed")
+            return Conflict("Completed payments cannot be modified.");
+
+        payment.PaymentStatus = targetStatus;
+        payment.PaymentDate = DateTime.UtcNow;
+
+        if (targetStatus == "Completed")
+            payment.Order.Status = "Completed";
+
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(MapPayment(payment));
     }
 }
