@@ -338,4 +338,84 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         Assert.True(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values));
         Assert.Contains("http://localhost:4200", values);
     }
+
+    [Fact]
+    public async Task EndToEnd_CheckoutDeliveryAddressPaymentCompletionAndLocking_ShouldWorkAcrossHttpPipeline()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminToken = await LoginAsAsync(adminClient, "admin@test.com", "Admin@12345");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new CreateCategoryDto
+        {
+            CategoryName = $"CheckoutCat_{Guid.NewGuid():N}"[..24]
+        });
+        catResp.EnsureSuccessStatusCode();
+        var category = await catResp.Content.ReadFromJsonAsync<CategoryResponseDto>();
+
+        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new CreateProductDto
+        {
+            ProductName = "Studio Headphones",
+            Price = 2500m,
+            CategoryId = category!.CategoryId
+        });
+        prodResp.EnsureSuccessStatusCode();
+        var product = await prodResp.Content.ReadFromJsonAsync<ProductResponseDto>();
+
+        await adminClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto
+        {
+            ProductId = product!.ProductId,
+            StockQuantity = 6
+        });
+
+        using var customerClient = _factory.CreateClient();
+        var customerToken = await RegisterUniqueCustomerAsync(customerClient);
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", customerToken);
+
+        await customerClient.PostAsJsonAsync("/api/cart/items", new AddCartItemDto
+        {
+            ProductId = product.ProductId,
+            Quantity = 2
+        });
+
+        // Short delivery address rejected by HTTP model validation
+        var badCheckoutResp = await customerClient.PostAsJsonAsync("/api/orders", new PlaceOrderRequestDto
+        {
+            DeliveryAddress = "Short"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badCheckoutResp.StatusCode);
+
+        // Valid checkout creates Pending order with trimmed DeliveryAddress
+        var orderResp = await customerClient.PostAsJsonAsync("/api/orders", new PlaceOrderRequestDto
+        {
+            DeliveryAddress = "  42 Indiranagar 100ft Rd, Bengaluru 560038  "
+        });
+        Assert.Equal(HttpStatusCode.Created, orderResp.StatusCode);
+        var order = await orderResp.Content.ReadFromJsonAsync<OrderResponseDto>();
+        Assert.Equal("42 Indiranagar 100ft Rd, Bengaluru 560038", order!.DeliveryAddress);
+
+        // Create simulated payment (Pending), then mark Completed via PUT /api/payments/{id}/status
+        var payResp = await customerClient.PostAsJsonAsync("/api/payments", new CreatePaymentDto
+        {
+            OrderId = order.OrderId,
+            PaymentMethod = "UPI"
+        });
+        Assert.Equal(HttpStatusCode.Created, payResp.StatusCode);
+        var payment = await payResp.Content.ReadFromJsonAsync<PaymentResponseDto>();
+
+        var completeResp = await customerClient.PutAsJsonAsync(
+            $"/api/payments/{payment!.PaymentId}/status",
+            new UpdatePaymentStatusDto { PaymentStatus = "Completed" });
+        Assert.Equal(HttpStatusCode.OK, completeResp.StatusCode);
+        var completedPay = await completeResp.Content.ReadFromJsonAsync<PaymentResponseDto>();
+        Assert.Equal("Completed", completedPay!.PaymentStatus);
+
+        // Order now shows Status = Completed and PaymentStatus = Completed, and cannot be cancelled
+        var fetchedOrder = await customerClient.GetFromJsonAsync<OrderResponseDto>($"/api/orders/{order.OrderId}");
+        Assert.Equal("Completed", fetchedOrder!.Status);
+        Assert.Equal("Completed", fetchedOrder.PaymentStatus);
+
+        var cancelCompletedResp = await customerClient.PutAsync($"/api/orders/{order.OrderId}/cancel", null);
+        Assert.Equal(HttpStatusCode.BadRequest, cancelCompletedResp.StatusCode);
+    }
 }
