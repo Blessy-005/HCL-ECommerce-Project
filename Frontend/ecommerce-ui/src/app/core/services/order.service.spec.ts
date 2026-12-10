@@ -56,4 +56,34 @@ describe('OrderService', () => {
     expect(req.request.method).toBe('PUT');
     req.flush({ orderId: 7, status: 'Cancelled', message: 'Cancelled' });
   });
+
+  it('should surface HTTP error on invalid checkout or ineligible cancel', () => {
+    let checkoutErrStatus = 0;
+    service.placeOrder({ deliveryAddress: 'Short' }).subscribe({
+      error: err => {
+        checkoutErrStatus = err.status;
+      }
+    });
+
+    const checkoutReq = httpMock.expectOne('http://127.0.0.1:5006/api/orders');
+    checkoutReq.flush('Delivery address must be between 10 and 500 characters.', {
+      status: 400,
+      statusText: 'Bad Request'
+    });
+    expect(checkoutErrStatus).toBe(400);
+
+    let cancelErrStatus = 0;
+    service.cancelOrder(7).subscribe({
+      error: err => {
+        cancelErrStatus = err.status;
+      }
+    });
+
+    const cancelReq = httpMock.expectOne('http://127.0.0.1:5006/api/orders/7/cancel');
+    cancelReq.flush('Only pending orders can be cancelled.', {
+      status: 400,
+      statusText: 'Bad Request'
+    });
+    expect(cancelErrStatus).toBe(400);
+  });
 });

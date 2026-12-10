@@ -47,4 +47,36 @@ describe('PaymentService', () => {
       paymentDate: null
     });
   });
+
+  it('should update simulated payment status and surface conflict errors', () => {
+    service.updatePaymentStatus(9, { paymentStatus: 'Completed' }).subscribe(res => {
+      expect(res.paymentStatus).toBe('Completed');
+    });
+
+    const req = httpMock.expectOne('http://127.0.0.1:5006/api/payments/9/status');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ paymentStatus: 'Completed' });
+    req.flush({
+      paymentId: 9,
+      orderId: 3,
+      amount: 1000,
+      paymentMethod: 'UPI',
+      paymentStatus: 'Completed',
+      paymentDate: '2026-12-10T12:00:00Z'
+    });
+
+    let conflictStatus = 0;
+    service.updatePaymentStatus(9, { paymentStatus: 'Failed' }).subscribe({
+      error: err => {
+        conflictStatus = err.status;
+      }
+    });
+
+    const errReq = httpMock.expectOne('http://127.0.0.1:5006/api/payments/9/status');
+    errReq.flush('Completed payments cannot be modified.', {
+      status: 409,
+      statusText: 'Conflict'
+    });
+    expect(conflictStatus).toBe(409);
+  });
 });

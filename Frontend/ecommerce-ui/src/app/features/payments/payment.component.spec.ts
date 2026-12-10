@@ -85,4 +85,47 @@ describe('PaymentComponent', () => {
 
     expect(component.errorMessage()).toContain('already have a payment');
   });
+
+  it('should load existing Pending payment and simulate Completed and Failed transitions', async () => {
+    await configureWithOrderId('12');
+    paymentServiceMock.getPaymentByOrder.mockReturnValue(of({
+      paymentId: 14,
+      orderId: 12,
+      amount: 1999,
+      paymentMethod: 'Card',
+      paymentStatus: 'Pending',
+      paymentDate: null
+    }));
+    paymentServiceMock.updatePaymentStatus
+      .mockReturnValueOnce(of({
+        paymentId: 14,
+        orderId: 12,
+        amount: 1999,
+        paymentMethod: 'Card',
+        paymentStatus: 'Failed',
+        paymentDate: '2026-12-10T10:05:00Z'
+      }))
+      .mockReturnValueOnce(of({
+        paymentId: 14,
+        orderId: 12,
+        amount: 1999,
+        paymentMethod: 'Card',
+        paymentStatus: 'Completed',
+        paymentDate: '2026-12-10T10:06:00Z'
+      }));
+
+    const fixture = TestBed.createComponent(PaymentComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    expect(component.payment()?.paymentId).toBe(14);
+
+    component.simulateStatus('Failed');
+    expect(paymentServiceMock.updatePaymentStatus).toHaveBeenCalledWith(14, { paymentStatus: 'Failed' });
+    expect(component.payment()?.paymentStatus).toBe('Failed');
+
+    component.simulateStatus('Completed');
+    expect(paymentServiceMock.updatePaymentStatus).toHaveBeenCalledWith(14, { paymentStatus: 'Completed' });
+    expect(component.payment()?.paymentStatus).toBe('Completed');
+  });
 });
