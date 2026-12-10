@@ -4,7 +4,8 @@ import { Observable } from 'rxjs';
 import {
   OrderResponse,
   OrderListItem,
-  CancelOrderResponse
+  CancelOrderResponse,
+  PlaceOrderRequest
 } from '../models/order.model';
 import { environment } from '../../../environments/environment';
 
@@ -15,8 +16,8 @@ export class OrderService {
   private http = inject(HttpClient);
   private readonly apiUrl = `${environment.apiUrl}/orders`;
 
-  placeOrder(): Observable<OrderResponse> {
-    return this.http.post<OrderResponse>(this.apiUrl, {});
+  placeOrder(request: PlaceOrderRequest): Observable<OrderResponse> {
+    return this.http.post<OrderResponse>(this.apiUrl, request);
   }
 
   getMyOrders(): Observable<OrderListItem[]> {

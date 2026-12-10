@@ -17,12 +17,20 @@ describe('OrderService', () => {
 
   afterEach(() => httpMock.verify());
 
-  it('should place order', () => {
-    service.placeOrder().subscribe();
+  it('should place order with delivery address', () => {
+    service.placeOrder({ deliveryAddress: '123 MG Road, Bengaluru 560001' }).subscribe();
 
     const req = httpMock.expectOne('http://127.0.0.1:5006/api/orders');
     expect(req.request.method).toBe('POST');
-    req.flush({ orderId: 1, orderDate: '2026-12-08', totalAmount: 500, status: 'Pending', items: [] });
+    expect(req.request.body).toEqual({ deliveryAddress: '123 MG Road, Bengaluru 560001' });
+    req.flush({
+      orderId: 1,
+      orderDate: '2026-12-08',
+      totalAmount: 500,
+      status: 'Pending',
+      deliveryAddress: '123 MG Road, Bengaluru 560001',
+      items: []
+    });
   });
 
   it('should fetch my orders', () => {

@@ -8,6 +8,7 @@ import { AdminProductsComponent } from './features/products/admin-products.compo
 import { ProductFormComponent } from './features/products/product-form.component';
 import { CategoriesComponent } from './features/categories/categories.component';
 import { CartComponent } from './features/cart/cart.component';
+import { CheckoutComponent } from './features/orders/checkout.component';
 import { OrderConfirmationComponent } from './features/orders/order-confirmation.component';
 import { MyOrdersComponent } from './features/orders/my-orders.component';
 import { PaymentComponent } from './features/payments/payment.component';
@@ -56,6 +57,11 @@ export const routes: Routes = [
   {
     path: 'cart',
     component: CartComponent,
+    canActivate: [authGuard]
+  },
+  {
+    path: 'checkout',
+    component: CheckoutComponent,
     canActivate: [authGuard]
   },
   {

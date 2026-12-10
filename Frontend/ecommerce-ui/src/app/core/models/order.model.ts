@@ -7,11 +7,17 @@
   subtotal: number;
 }
 
+export interface PlaceOrderRequest {
+  deliveryAddress: string;
+}
+
 export interface OrderResponse {
   orderId: number;
   orderDate: string;
   totalAmount: number;
   status: string;
+  deliveryAddress?: string;
+  paymentStatus?: string | null;
   items: OrderItem[];
 }
 
@@ -20,6 +26,8 @@ export interface OrderListItem {
   orderDate: string;
   totalAmount: number;
   status: string;
+  deliveryAddress?: string;
+  paymentStatus?: string | null;
   itemCount: number;
 }
 

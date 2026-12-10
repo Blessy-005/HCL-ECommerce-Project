@@ -4,7 +4,6 @@ import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { map, switchMap } from 'rxjs';
 import { CartService } from '../../core/services/cart.service';
-import { OrderService } from '../../core/services/order.service';
 import { CartResponse, CartItem } from '../../core/models/cart.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
 
@@ -114,21 +113,21 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
               <button
                 type="button"
                 class="checkout-button"
-                [disabled]="placingOrder() || clearingCart()"
-                (click)="placeOrder()">
-                {{ placingOrder() ? 'Placing Order...' : 'Place Order' }}
+                [disabled]="clearingCart()"
+                (click)="proceedToCheckout()">
+                Proceed to Checkout
               </button>
 
               <button
                 type="button"
                 class="clear-cart-button"
-                [disabled]="placingOrder() || clearingCart()"
+                [disabled]="clearingCart()"
                 (click)="clearCart()">
                 {{ clearingCart() ? 'Clearing...' : 'Clear Cart' }}
               </button>
 
               <p class="checkout-note">
-                Your order will be created with Pending status.
+                You will enter your delivery address on the next step.
               </p>
             </aside>
           </section>
@@ -139,14 +138,12 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 })
 export class CartComponent implements OnInit {
   private cartService = inject(CartService);
-  private orderService = inject(OrderService);
   private router = inject(Router);
   private destroyRef = inject(DestroyRef);
 
   cart = signal<CartResponse | null>(null);
   cartSummary$ = this.cartService.cartSummary$;
   loading = signal(true);
-  placingOrder = signal(false);
   clearingCart = signal(false);
   updatingItemId = signal<number | null>(null);
   errorMessage = signal('');
@@ -278,31 +275,8 @@ export class CartComponent implements OnInit {
       });
   }
 
-  placeOrder(): void {
-    if (this.placingOrder() || !this.cart()?.items.length) return;
-
-    this.placingOrder.set(true);
-    this.message.set('');
-    this.messageIsError.set(false);
-
-    this.orderService
-      .placeOrder()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: order => {
-          this.placingOrder.set(false);
-          this.cartService.resetCartState();
-          void this.router.navigate(['/order-confirmation', order.orderId]);
-        },
-        error: error => {
-          this.placingOrder.set(false);
-          this.messageIsError.set(true);
-          this.message.set(
-            typeof error.error === 'string'
-              ? error.error
-              : 'Unable to place order. Please try again.'
-          );
-        }
-      });
+  proceedToCheckout(): void {
+    if (!this.cart()?.items.length) return;
+    void this.router.navigate(['/checkout']);
   }
 }

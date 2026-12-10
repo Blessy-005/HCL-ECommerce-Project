@@ -97,25 +97,16 @@ describe('CartComponent', () => {
     expect(component.cart()?.totalAmount).toBe(4500);
   });
 
-  it('should place order and navigate to order confirmation', () => {
-    orderServiceMock.placeOrder.mockReturnValue(of({
-      orderId: 99,
-      orderDate: '2026-12-08',
-      totalAmount: 3000,
-      status: 'Pending',
-      items: []
-    }));
-
+  it('should navigate to checkout on proceedToCheckout', () => {
     const fixture = TestBed.createComponent(CartComponent);
     const component = fixture.componentInstance;
     const router = TestBed.inject(Router);
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     fixture.detectChanges();
 
-    component.placeOrder();
+    component.proceedToCheckout();
 
-    expect(orderServiceMock.placeOrder).toHaveBeenCalled();
-    expect(navigateSpy).toHaveBeenCalledWith(['/order-confirmation', 99]);
+    expect(navigateSpy).toHaveBeenCalledWith(['/checkout']);
   });
 
   it('should decrease quantity, validate minimum quantity, remove item, and clear cart', () => {
