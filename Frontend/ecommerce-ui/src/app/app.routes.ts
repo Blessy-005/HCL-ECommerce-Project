@@ -70,6 +70,11 @@ export const routes: Routes = [
     canActivate: [authGuard]
   },
   {
+    path: 'orders/:id',
+    component: OrderConfirmationComponent,
+    canActivate: [authGuard]
+  },
+  {
     path: 'order-confirmation/:id',
     component: OrderConfirmationComponent,
     canActivate: [authGuard]

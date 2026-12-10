@@ -3,6 +3,10 @@ export interface CreatePaymentRequest {
   paymentMethod: 'UPI' | 'Card' | 'CashOnDelivery';
 }
 
+export interface UpdatePaymentStatusRequest {
+  paymentStatus: 'Completed' | 'Failed';
+}
+
 export interface PaymentResponse {
   paymentId: number;
   orderId: number;

@@ -7,10 +7,18 @@ import { PaymentComponent } from './payment.component';
 import { PaymentService } from '../../core/services/payment.service';
 
 describe('PaymentComponent', () => {
-  let paymentServiceMock: { createPayment: ReturnType<typeof vi.fn> };
+  let paymentServiceMock: {
+    getPaymentByOrder: ReturnType<typeof vi.fn>;
+    createPayment: ReturnType<typeof vi.fn>;
+    updatePaymentStatus: ReturnType<typeof vi.fn>;
+  };
 
   function configureWithOrderId(orderIdParam: string | null) {
-    paymentServiceMock = { createPayment: vi.fn() };
+    paymentServiceMock = {
+      getPaymentByOrder: vi.fn().mockReturnValue(throwError(() => ({ status: 404 }))),
+      createPayment: vi.fn(),
+      updatePaymentStatus: vi.fn()
+    };
 
     return TestBed.configureTestingModule({
       imports: [PaymentComponent],

@@ -51,6 +51,10 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 
               <p>{{ order.orderDate | date:'medium' }}</p>
               <p>Items: {{ order.itemCount }}</p>
+              @if (order.deliveryAddress) {
+                <p>Delivery Address: {{ order.deliveryAddress }}</p>
+              }
+              <p>Payment Status: <strong>{{ order.paymentStatus || 'Not Paid Yet' }}</strong></p>
               <strong class="order-amount">
                 &#8377;{{ order.totalAmount | number:'1.2-2' }}
               </strong>
@@ -125,7 +129,7 @@ export class MyOrdersComponent implements OnInit {
   }
 
   viewOrder(id: number): void {
-    void this.router.navigate(['/order-confirmation', id]);
+    void this.router.navigate(['/orders', id]);
   }
 
   payNow(id: number): void {

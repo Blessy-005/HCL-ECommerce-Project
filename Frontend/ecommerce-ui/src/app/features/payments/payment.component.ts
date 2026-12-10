@@ -1,5 +1,8 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, of } from 'rxjs';
 import { PaymentService } from '../../core/services/payment.service';
 import { PaymentResponse } from '../../core/models/payment.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
@@ -7,15 +10,17 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 @Component({
   selector: 'app-payment',
   standalone: true,
-  imports: [RouterLink, NavbarComponent],
+  imports: [CommonModule, RouterLink, NavbarComponent],
   template: `
     <app-navbar />
 
     <main class="payment-page">
       <section class="payment-card">
-        @if (!payment()) {
+        @if (initializing()) {
+          <p class="subtitle">Checking payment status for Order #{{ orderId }}...</p>
+        } @else if (!payment()) {
           <h1>Complete Your Payment</h1>
-          <p class="subtitle">Choose a payment method for Order #{{ orderId }}.</p>
+          <p class="subtitle">Choose a simulated payment method for Order #{{ orderId }}.</p>
 
           <label for="paymentMethod">Payment Method</label>
           <select
@@ -28,8 +33,8 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
           </select>
 
           <p class="notice">
-            This is a demo payment flow. No real money will be charged.
-            The backend creates a Pending payment record.
+            Demo simulation only: no real payment gateway is connected and no real money will be charged.
+            Submitting creates a Pending demo payment record that you can simulate completing or failing.
           </p>
 
           @if (errorMessage()) {
@@ -37,28 +42,70 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
           }
 
           <button type="button" (click)="submitPayment()" [disabled]="loading() || !orderId">
-            {{ loading() ? 'Processing...' : 'Create Payment' }}
+            {{ loading() ? 'Creating...' : 'Create Payment' }}
           </button>
 
+          <a [routerLink]="['/orders', orderId]" *ngIf="orderId > 0">Back to Order Details</a>
           <a routerLink="/orders">Back to My Orders</a>
-        } @else {
+        } @else if (payment(); as currentPayment) {
           <div class="success-icon" aria-hidden="true">&#10003;</div>
-          <h1>Payment Record Created</h1>
-          <p class="subtitle">Your payment record was successfully created.</p>
+          <h1>
+            {{
+              currentPayment.paymentStatus === 'Completed'
+                ? 'Simulated Payment Completed'
+                : currentPayment.paymentStatus === 'Failed'
+                  ? 'Simulated Payment Failed'
+                  : 'Payment Record Created'
+            }}
+          </h1>
+          <p class="subtitle">Demo payment record details for Order #{{ currentPayment.orderId }}.</p>
 
           <div class="payment-details">
-            <p><strong>Payment ID:</strong> #{{ payment()!.paymentId }}</p>
-            <p><strong>Order ID:</strong> #{{ payment()!.orderId }}</p>
-            <p><strong>Amount:</strong> &#8377;{{ payment()!.amount.toFixed(2) }}</p>
-            <p><strong>Method:</strong> {{ payment()!.paymentMethod }}</p>
-            <p><strong>Status:</strong> {{ payment()!.paymentStatus }}</p>
+            <p><strong>Payment ID:</strong> #{{ currentPayment.paymentId }}</p>
+            <p><strong>Order ID:</strong> #{{ currentPayment.orderId }}</p>
+            <p><strong>Amount:</strong> &#8377;{{ currentPayment.amount.toFixed(2) }}</p>
+            <p><strong>Method:</strong> {{ currentPayment.paymentMethod }}</p>
+            <p><strong>Status:</strong> {{ currentPayment.paymentStatus }}</p>
+            @if (currentPayment.paymentDate) {
+              <p><strong>Updated On:</strong> {{ currentPayment.paymentDate | date:'medium' }}</p>
+            }
           </div>
 
-          <p class="notice">
-            This demo does not process an actual payment. Your payment status
-            remains Pending until a real payment gateway is integrated.
-          </p>
+          @if (statusMessage()) {
+            <p class="notice" role="status">{{ statusMessage() }}</p>
+          }
 
+          @if (errorMessage()) {
+            <p class="error" role="alert">{{ errorMessage() }}</p>
+          }
+
+          @if (currentPayment.paymentStatus !== 'Completed') {
+            <p class="notice">
+              Use the demo controls below to simulate completing or failing this payment.
+              No real money is charged.
+            </p>
+
+            <button
+              type="button"
+              (click)="simulateStatus('Completed')"
+              [disabled]="updatingStatus()">
+              {{ updatingStatus() ? 'Updating...' : 'Simulate Payment Success' }}
+            </button>
+
+            <button
+              type="button"
+              class="fail-sim-btn"
+              (click)="simulateStatus('Failed')"
+              [disabled]="updatingStatus()">
+              {{ updatingStatus() ? 'Updating...' : 'Simulate Payment Failure' }}
+            </button>
+          } @else {
+            <p class="notice">
+              This demo payment has been marked Completed. No real money was transferred.
+            </p>
+          }
+
+          <a [routerLink]="['/orders', currentPayment.orderId]">View Order Details</a>
           <a routerLink="/orders">View My Orders</a>
           <a routerLink="/products">Continue Shopping</a>
         }
@@ -104,6 +151,9 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
       font-weight: 600;
       cursor: pointer;
     }
+    button.fail-sim-btn {
+      background: #dc2626;
+    }
     button:disabled { opacity: .6; cursor: not-allowed; }
     a { color: #2563eb; text-align: center; text-decoration: none; }
     .notice {
@@ -113,6 +163,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
       border-radius: 8px;
       font-size: 13px;
       line-height: 1.5;
+      margin: 0;
     }
     .error { color: #dc2626; margin: 0; }
     .success-icon {
@@ -138,19 +189,43 @@ export class PaymentComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private paymentService = inject(PaymentService);
+  private destroyRef = inject(DestroyRef);
 
   orderId = 0;
   paymentMethod = signal<'UPI' | 'Card' | 'CashOnDelivery'>('UPI');
   payment = signal<PaymentResponse | null>(null);
+  initializing = signal(false);
   errorMessage = signal('');
+  statusMessage = signal('');
   loading = signal(false);
+  updatingStatus = signal(false);
 
   ngOnInit(): void {
     this.orderId = Number(this.route.snapshot.paramMap.get('orderId'));
 
     if (!Number.isInteger(this.orderId) || this.orderId < 1) {
       this.errorMessage.set('Invalid order ID. Open payment from a valid order.');
+      return;
     }
+
+    this.initializing.set(true);
+    this.paymentService
+      .getPaymentByOrder(this.orderId)
+      .pipe(
+        catchError(err => {
+          if (err.status === 401) {
+            void this.router.navigate(['/login']);
+          }
+          return of(null);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(existing => {
+        if (existing) {
+          this.payment.set(existing);
+        }
+        this.initializing.set(false);
+      });
   }
 
   submitPayment(): void {
@@ -158,32 +233,70 @@ export class PaymentComponent implements OnInit {
 
     this.loading.set(true);
     this.errorMessage.set('');
+    this.statusMessage.set('');
 
-    this.paymentService.createPayment({
-      orderId: this.orderId,
-      paymentMethod: this.paymentMethod()
-    }).subscribe({
-      next: response => {
-        this.payment.set(response);
-        this.loading.set(false);
-      },
-      error: error => {
-        this.loading.set(false);
+    this.paymentService
+      .createPayment({
+        orderId: this.orderId,
+        paymentMethod: this.paymentMethod()
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: response => {
+          this.payment.set(response);
+          this.loading.set(false);
+        },
+        error: error => {
+          this.loading.set(false);
 
-        if (error.status === 409) {
-          this.errorMessage.set(
-            'Payment cannot be created. This order may already have a payment or may be cancelled.'
+          if (error.status === 409) {
+            this.errorMessage.set(
+              'Payment cannot be created. This order may already have a payment or may be cancelled.'
+            );
+          } else if (error.status === 401) {
+            this.errorMessage.set('Please log in again to continue.');
+            void this.router.navigate(['/login']);
+          } else {
+            this.errorMessage.set(
+              typeof error.error === 'string'
+                ? error.error
+                : error.error?.message || error.error?.title ||
+                  'Unable to create payment. Please check the API and try again.'
+            );
+          }
+        }
+      });
+  }
+
+  simulateStatus(targetStatus: 'Completed' | 'Failed'): void {
+    const current = this.payment();
+    if (!current || this.updatingStatus()) return;
+
+    this.updatingStatus.set(true);
+    this.errorMessage.set('');
+    this.statusMessage.set('');
+
+    this.paymentService
+      .updatePaymentStatus(current.paymentId, { paymentStatus: targetStatus })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: updated => {
+          this.payment.set(updated);
+          this.updatingStatus.set(false);
+          this.statusMessage.set(
+            targetStatus === 'Completed'
+              ? 'Demo payment marked as Completed and order confirmed.'
+              : 'Demo payment marked as Failed. You can retry payment simulation.'
           );
-        } else if (error.status === 401) {
-          this.errorMessage.set('Please log in again to continue.');
-          void this.router.navigate(['/login']);
-        } else {
+        },
+        error: error => {
+          this.updatingStatus.set(false);
           this.errorMessage.set(
-            error.error?.message || error.error?.title ||
-            'Unable to create payment. Please check the API and try again.'
+            typeof error.error === 'string'
+              ? error.error
+              : 'Unable to update simulated payment status.'
           );
         }
-      }
-    });
+      });
   }
 }
