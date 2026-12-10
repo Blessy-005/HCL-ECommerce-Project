@@ -6,5 +6,6 @@ public class OrderListItemDto
     public DateTime OrderDate { get; set; }
     public decimal TotalAmount { get; set; }
     public string Status { get; set; } = string.Empty;
+    public string DeliveryAddress { get; set; } = string.Empty;
     public int ItemCount { get; set; }
 }

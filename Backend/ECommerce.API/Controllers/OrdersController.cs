@@ -45,18 +45,27 @@ public class OrdersController : ControllerBase
             OrderDate = order.OrderDate,
             TotalAmount = order.TotalAmount,
             Status = order.Status,
+            DeliveryAddress = order.DeliveryAddress,
             Items = items
         };
     }
 
     // POST: api/orders
     [HttpPost]
-    public async Task<ActionResult<OrderResponseDto>> PlaceOrder()
+    public async Task<ActionResult<OrderResponseDto>> PlaceOrder(
+        [FromBody] PlaceOrderRequestDto? request)
     {
         var userId = GetCurrentUserId();
 
         if (userId == null)
             return Unauthorized();
+
+        var trimmedAddress = request?.DeliveryAddress?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedAddress))
+            return BadRequest("Delivery address is required.");
+
+        if (trimmedAddress.Length < 10 || trimmedAddress.Length > 500)
+            return BadRequest("Delivery address must be between 10 and 500 characters.");
 
         var cart = await _context.Carts
             .Include(c => c.CartItems)
@@ -107,6 +116,7 @@ public class OrdersController : ControllerBase
             UserId = userId.Value,
             OrderDate = DateTime.UtcNow,
             Status = "Pending",
+            DeliveryAddress = trimmedAddress,
             TotalAmount = cart.CartItems.Sum(
                 item => item.Product.Price * item.Quantity),
 
@@ -152,6 +162,7 @@ public class OrdersController : ControllerBase
                 OrderDate = o.OrderDate,
                 TotalAmount = o.TotalAmount,
                 Status = o.Status,
+                DeliveryAddress = o.DeliveryAddress,
                 ItemCount = o.OrderItems.Count
             })
             .ToListAsync();

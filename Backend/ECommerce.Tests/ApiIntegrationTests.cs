@@ -218,7 +218,10 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Equal(HttpStatusCode.OK, addCartResp.StatusCode);
 
         // Place order
-        var orderResp = await customerClient.PostAsJsonAsync("/api/orders", new { });
+        var orderResp = await customerClient.PostAsJsonAsync("/api/orders", new PlaceOrderRequestDto
+        {
+            DeliveryAddress = "123 MG Road, Bengaluru 560001"
+        });
         Assert.Equal(HttpStatusCode.Created, orderResp.StatusCode);
         var order = await orderResp.Content.ReadFromJsonAsync<OrderResponseDto>();
         Assert.Equal(11000m, order!.TotalAmount);
@@ -298,7 +301,10 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         });
         addCartResp.EnsureSuccessStatusCode();
 
-        var orderResp = await customerClient.PostAsJsonAsync("/api/orders", new { });
+        var orderResp = await customerClient.PostAsJsonAsync("/api/orders", new PlaceOrderRequestDto
+        {
+            DeliveryAddress = "45 Residency Road, Bengaluru 560025"
+        });
         Assert.Equal(HttpStatusCode.Created, orderResp.StatusCode);
         var order = await orderResp.Content.ReadFromJsonAsync<OrderResponseDto>();
 

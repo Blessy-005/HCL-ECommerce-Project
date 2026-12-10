@@ -16,6 +16,11 @@ public class OrdersControllerTests : SqliteTestBase
         _controller = new OrdersController(Context);
     }
 
+    private static PlaceOrderRequestDto ValidCheckoutRequest() => new()
+    {
+        DeliveryAddress = "123 MG Road, Bengaluru 560001"
+    };
+
     private async Task<Cart> SeedCartWithItemsAsync(int userId, params (Product product, int quantity)[] items)
     {
         var cart = new Cart
@@ -39,7 +44,7 @@ public class OrdersControllerTests : SqliteTestBase
     {
         SetUser(_controller, null);
 
-        var result = await _controller.PlaceOrder();
+        var result = await _controller.PlaceOrder(ValidCheckoutRequest());
 
         Assert.IsType<UnauthorizedResult>(result.Result);
     }
@@ -50,7 +55,7 @@ public class OrdersControllerTests : SqliteTestBase
         var user = await SeedUserAsync();
         SetUser(_controller, user.UserId);
 
-        var result = await _controller.PlaceOrder();
+        var result = await _controller.PlaceOrder(ValidCheckoutRequest());
 
         var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
         Assert.Equal("Your cart is empty.", badRequest.Value);
@@ -64,7 +69,7 @@ public class OrdersControllerTests : SqliteTestBase
         await SeedCartWithItemsAsync(user.UserId, (product, 1));
         SetUser(_controller, user.UserId);
 
-        var result = await _controller.PlaceOrder();
+        var result = await _controller.PlaceOrder(ValidCheckoutRequest());
 
         var conflict = Assert.IsType<ConflictObjectResult>(result.Result);
         Assert.Contains("Inventory is not configured", conflict.Value!.ToString());
@@ -80,7 +85,7 @@ public class OrdersControllerTests : SqliteTestBase
         await SeedCartWithItemsAsync(user.UserId, (product1, 2), (product2, 3));
         SetUser(_controller, user.UserId);
 
-        var result = await _controller.PlaceOrder();
+        var result = await _controller.PlaceOrder(ValidCheckoutRequest());
 
         var conflict = Assert.IsType<ConflictObjectResult>(result.Result);
         Assert.Contains("Insufficient stock for Laptop", conflict.Value!.ToString());
@@ -103,12 +108,13 @@ public class OrdersControllerTests : SqliteTestBase
         await SeedCartWithItemsAsync(user.UserId, (product1, 2), (product2, 1));
         SetUser(_controller, user.UserId);
 
-        var result = await _controller.PlaceOrder();
+        var result = await _controller.PlaceOrder(ValidCheckoutRequest());
 
         var created = Assert.IsType<CreatedAtActionResult>(result.Result);
         var orderDto = Assert.IsType<OrderResponseDto>(created.Value);
 
         Assert.Equal("Pending", orderDto.Status);
+        Assert.Equal("123 MG Road, Bengaluru 560001", orderDto.DeliveryAddress);
         Assert.Equal(2500m, orderDto.TotalAmount);
         Assert.Equal(2, orderDto.Items.Count);
 
@@ -200,7 +206,7 @@ public class OrdersControllerTests : SqliteTestBase
         await SeedCartWithItemsAsync(user.UserId, (product, 1));
         SetUser(_controller, user.UserId);
 
-        var placeResult = await _controller.PlaceOrder();
+        var placeResult = await _controller.PlaceOrder(ValidCheckoutRequest());
         var orderId = Assert.IsType<OrderResponseDto>(Assert.IsType<CreatedAtActionResult>(placeResult.Result).Value).OrderId;
 
         var result = await _controller.GetOrderById(orderId);
@@ -272,7 +278,7 @@ public class OrdersControllerTests : SqliteTestBase
         await SeedCartWithItemsAsync(user.UserId, (product, 3));
         SetUser(_controller, user.UserId);
 
-        var placeResult = await _controller.PlaceOrder();
+        var placeResult = await _controller.PlaceOrder(ValidCheckoutRequest());
         var orderId = Assert.IsType<OrderResponseDto>(Assert.IsType<CreatedAtActionResult>(placeResult.Result).Value).OrderId;
 
         Assert.Equal(7, (await Context.Inventories.AsNoTracking().SingleAsync(i => i.ProductId == product.ProductId)).StockQuantity);

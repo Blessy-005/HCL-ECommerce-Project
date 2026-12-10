@@ -82,6 +82,7 @@ public partial class ECommerceDbContext : DbContext
 
             entity.Property(e => e.OrderDate).HasDefaultValueSql("(sysdatetime())");
             entity.Property(e => e.Status).HasDefaultValue("Pending");
+            entity.Property(e => e.DeliveryAddress).HasDefaultValue("Address not provided");
 
             entity.HasOne(d => d.User).WithMany(p => p.Orders)
                 .OnDelete(DeleteBehavior.ClientSetNull)

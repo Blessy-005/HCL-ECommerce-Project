@@ -21,6 +21,10 @@ public partial class Order
     [StringLength(30)]
     public string Status { get; set; } = null!;
 
+    [Required]
+    [StringLength(500)]
+    public string DeliveryAddress { get; set; } = "Address not provided";
+
     [InverseProperty("Order")]
     public virtual ICollection<OrderItem> OrderItems { get; set; } = new List<OrderItem>();
 
