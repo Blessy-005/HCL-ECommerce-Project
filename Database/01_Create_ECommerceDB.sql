@@ -77,6 +77,7 @@ CREATE TABLE Orders (
     OrderDate DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     TotalAmount DECIMAL(12,2) NOT NULL CHECK (TotalAmount >= 0),
     Status NVARCHAR(30) NOT NULL DEFAULT 'Pending',
+    DeliveryAddress NVARCHAR(500) NOT NULL CONSTRAINT DF_Orders_DeliveryAddress DEFAULT (N'Address not provided'),
     CONSTRAINT FK_Orders_Users
         FOREIGN KEY (UserId) REFERENCES Users(UserId)
 );
