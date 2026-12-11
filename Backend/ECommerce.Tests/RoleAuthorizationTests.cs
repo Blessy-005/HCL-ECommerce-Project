@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using ECommerce.API.DTOs;
 using ECommerce.API.DTOs.Categories;
+using ECommerce.API.DTOs.Dashboard;
+using ECommerce.API.DTOs.Inventory;
 using ECommerce.API.DTOs.Products;
 
 namespace ECommerce.Tests;
@@ -124,5 +126,120 @@ public class RoleAuthorizationTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/categories", new CreateCategoryDto { CategoryName = "NoAuth" })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/products", new CreateProductDto { ProductName = "NoAuth", Price = 10m, CategoryId = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/inventory")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/inventory/low-stock")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/inventory/out-of-stock")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/inventory/product/1")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PutAsJsonAsync("/api/inventory/product/1/increase", new AdjustStockDto { Quantity = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/dashboard/summary")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/dashboard/sales-summary")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Customer_CannotAccessAdminDashboardOrModifyInventory_WhileProductStockRemainsReadable()
+    {
+        using var adminClient = _factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await LoginAdminAsync(adminClient));
+
+        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new CreateCategoryDto
+        {
+            CategoryName = $"InvRoleCat_{Guid.NewGuid():N}"[..24]
+        });
+        catResp.EnsureSuccessStatusCode();
+        var cat = await catResp.Content.ReadFromJsonAsync<CategoryResponseDto>();
+
+        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new CreateProductDto
+        {
+            ProductName = "Role Check Keyboard",
+            Price = 1500m,
+            CategoryId = cat!.CategoryId
+        });
+        prodResp.EnsureSuccessStatusCode();
+        var prod = await prodResp.Content.ReadFromJsonAsync<ProductResponseDto>();
+
+        var invResp = await adminClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto
+        {
+            ProductId = prod!.ProductId,
+            StockQuantity = 6,
+            ReorderLevel = 5
+        });
+        invResp.EnsureSuccessStatusCode();
+
+        using var customerClient = _factory.CreateClient();
+        customerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RegisterCustomerAsync(customerClient));
+
+        // Customer CAN check individual product stock on Product Details
+        Assert.Equal(HttpStatusCode.OK, (await customerClient.GetAsync($"/api/inventory/product/{prod.ProductId}")).StatusCode);
+
+        // Customer CANNOT access full admin inventory list, shortage endpoints, adjustments, or dashboard
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/inventory")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/inventory/low-stock")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/inventory/out-of-stock")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/inventory/replenishment")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto { ProductId = prod.ProductId, StockQuantity = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.PutAsJsonAsync($"/api/inventory/product/{prod.ProductId}/increase", new AdjustStockDto { Quantity = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.PutAsJsonAsync($"/api/inventory/product/{prod.ProductId}/decrease", new AdjustStockDto { Quantity = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/dashboard/summary")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customerClient.GetAsync("/api/dashboard/sales-summary")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_CanAdjustInventoryQueryShortagesAndReadDashboardSummaries()
+    {
+        using var adminClient = _factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await LoginAdminAsync(adminClient));
+
+        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new CreateCategoryDto
+        {
+            CategoryName = $"DashRoleCat_{Guid.NewGuid():N}"[..24]
+        });
+        catResp.EnsureSuccessStatusCode();
+        var cat = await catResp.Content.ReadFromJsonAsync<CategoryResponseDto>();
+
+        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new CreateProductDto
+        {
+            ProductName = "Admin Stock Monitor",
+            Price = 7500m,
+            CategoryId = cat!.CategoryId
+        });
+        prodResp.EnsureSuccessStatusCode();
+        var prod = await prodResp.Content.ReadFromJsonAsync<ProductResponseDto>();
+
+        var createInv = await adminClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto
+        {
+            ProductId = prod!.ProductId,
+            StockQuantity = 4,
+            ReorderLevel = 5
+        });
+        Assert.Equal(HttpStatusCode.Created, createInv.StatusCode);
+
+        var lowStockList = await adminClient.GetFromJsonAsync<List<InventoryResponseDto>>("/api/inventory/low-stock");
+        Assert.Contains(lowStockList!, i => i.ProductId == prod.ProductId && i.StockStatus == "LowStock");
+
+        var incResp = await adminClient.PutAsJsonAsync(
+            $"/api/inventory/product/{prod.ProductId}/increase",
+            new AdjustStockDto { Quantity = 8 });
+        Assert.Equal(HttpStatusCode.OK, incResp.StatusCode);
+        var increased = await incResp.Content.ReadFromJsonAsync<InventoryResponseDto>();
+        Assert.Equal(12, increased!.StockQuantity);
+        Assert.Equal("Normal", increased.StockStatus);
+
+        var decResp = await adminClient.PutAsJsonAsync(
+            $"/api/inventory/product/{prod.ProductId}/decrease",
+            new AdjustStockDto { Quantity = 12 });
+        Assert.Equal(HttpStatusCode.OK, decResp.StatusCode);
+        var zeroed = await decResp.Content.ReadFromJsonAsync<InventoryResponseDto>();
+        Assert.Equal(0, zeroed!.StockQuantity);
+        Assert.Equal("OutOfStock", zeroed.StockStatus);
+
+        var outStockList = await adminClient.GetFromJsonAsync<List<InventoryResponseDto>>("/api/inventory/out-of-stock");
+        Assert.Contains(outStockList!, i => i.ProductId == prod.ProductId);
+
+        var summary = await adminClient.GetFromJsonAsync<DashboardSummaryDto>("/api/dashboard/summary");
+        Assert.NotNull(summary);
+        Assert.True(summary!.OutOfStockCount >= 1);
+
+        var sales = await adminClient.GetFromJsonAsync<SalesSummaryResponseDto>("/api/dashboard/sales-summary");
+        Assert.NotNull(sales);
     }
 }

@@ -322,6 +322,51 @@ public class DtoValidationTests
         Assert.NotEmpty(Validate(dto));
     }
 
+    [Fact]
+    public void CreateInventory_NegativeReorderLevel_ShouldFail()
+    {
+        var dto = new CreateInventoryDto
+        {
+            ProductId = 1,
+            StockQuantity = 5,
+            ReorderLevel = -1
+        };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
+    [Fact]
+    public void UpdateInventory_NegativeReorderLevel_ShouldFail()
+    {
+        var dto = new UpdateInventoryDto
+        {
+            StockQuantity = 5,
+            ReorderLevel = -2
+        };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
+    // ADJUST STOCK DTO TESTS
+
+    [Fact]
+    public void AdjustStock_PositiveQuantity_ShouldPass()
+    {
+        var dto = new AdjustStockDto { Quantity = 5 };
+
+        Assert.Empty(Validate(dto));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public void AdjustStock_ZeroOrNegativeQuantity_ShouldFail(int quantity)
+    {
+        var dto = new AdjustStockDto { Quantity = quantity };
+
+        Assert.NotEmpty(Validate(dto));
+    }
+
     // CREATE PAYMENT DTO TESTS
 
     [Theory]
