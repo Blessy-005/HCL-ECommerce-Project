@@ -7,6 +7,7 @@ import { ProductDetailsComponent } from './features/products/product-details.com
 import { AdminProductsComponent } from './features/products/admin-products.component';
 import { ProductFormComponent } from './features/products/product-form.component';
 import { CategoriesComponent } from './features/categories/categories.component';
+import { AdminDashboardComponent } from './features/admin/admin-dashboard.component';
 import { CartComponent } from './features/cart/cart.component';
 import { CheckoutComponent } from './features/orders/checkout.component';
 import { OrderConfirmationComponent } from './features/orders/order-confirmation.component';
@@ -30,6 +31,12 @@ export const routes: Routes = [
     canActivate: [authGuard]
   },
   { path: 'categories', redirectTo: 'admin/categories', pathMatch: 'full' },
+  {
+    path: 'admin/dashboard',
+    component: AdminDashboardComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Admin'] }
+  },
   {
     path: 'admin/categories',
     component: CategoriesComponent,

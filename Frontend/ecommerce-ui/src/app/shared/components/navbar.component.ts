@@ -24,6 +24,7 @@ import { CartService } from '../../core/services/cart.service';
           </a>
           <a routerLink="/orders" routerLinkActive="active">My Orders</a>
           @if (user.role === 'Admin') {
+            <a routerLink="/admin/dashboard" routerLinkActive="active">Dashboard</a>
             <a routerLink="/admin/categories" routerLinkActive="active">Categories</a>
             <a routerLink="/admin/products" routerLinkActive="active">Manage Products</a>
           }
