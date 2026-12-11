@@ -70,6 +70,7 @@ public partial class ECommerceDbContext : DbContext
             entity.HasKey(e => e.InventoryId).HasName("PK__Inventor__F5FDE6B342B028E8");
 
             entity.Property(e => e.LastUpdated).HasDefaultValueSql("(sysdatetime())");
+            entity.Property(e => e.ReorderLevel).HasDefaultValue(10);
 
             entity.HasOne(d => d.Product).WithOne(p => p.Inventory)
                 .OnDelete(DeleteBehavior.ClientSetNull)

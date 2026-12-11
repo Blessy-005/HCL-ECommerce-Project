@@ -17,6 +17,8 @@ public partial class Inventory
 
     public int StockQuantity { get; set; }
 
+    public int ReorderLevel { get; set; } = 10;
+
     public DateTime LastUpdated { get; set; }
 
     [ForeignKey("ProductId")]
