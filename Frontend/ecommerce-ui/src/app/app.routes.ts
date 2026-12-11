@@ -8,6 +8,7 @@ import { AdminProductsComponent } from './features/products/admin-products.compo
 import { ProductFormComponent } from './features/products/product-form.component';
 import { CategoriesComponent } from './features/categories/categories.component';
 import { AdminDashboardComponent } from './features/admin/admin-dashboard.component';
+import { InventoryManagementComponent } from './features/admin/inventory-management.component';
 import { CartComponent } from './features/cart/cart.component';
 import { CheckoutComponent } from './features/orders/checkout.component';
 import { OrderConfirmationComponent } from './features/orders/order-confirmation.component';
@@ -34,6 +35,12 @@ export const routes: Routes = [
   {
     path: 'admin/dashboard',
     component: AdminDashboardComponent,
+    canActivate: [authGuard, roleGuard],
+    data: { roles: ['Admin'] }
+  },
+  {
+    path: 'admin/inventory',
+    component: InventoryManagementComponent,
     canActivate: [authGuard, roleGuard],
     data: { roles: ['Admin'] }
   },
