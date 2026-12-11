@@ -112,6 +112,7 @@ CREATE TABLE Inventory (
     InventoryId INT IDENTITY(1,1) PRIMARY KEY,
     ProductId INT NOT NULL UNIQUE,
     StockQuantity INT NOT NULL DEFAULT 0 CHECK (StockQuantity >= 0),
+    ReorderLevel INT NOT NULL CONSTRAINT DF_Inventory_ReorderLevel DEFAULT (10) CHECK (ReorderLevel >= 0),
     LastUpdated DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     CONSTRAINT FK_Inventory_Products
         FOREIGN KEY (ProductId) REFERENCES Products(ProductId)
