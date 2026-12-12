@@ -118,6 +118,19 @@ CREATE TABLE Inventory (
         FOREIGN KEY (ProductId) REFERENCES Products(ProductId)
 );
 
+-- Day 7 Performance Indexes for Order History and Sales Aggregation
+CREATE NONCLUSTERED INDEX IX_Orders_UserId_Status_OrderDate
+    ON dbo.Orders (UserId, Status, OrderDate DESC)
+    INCLUDE (TotalAmount, DeliveryAddress);
+
+CREATE NONCLUSTERED INDEX IX_OrderItems_OrderId_ProductId
+    ON dbo.OrderItems (OrderId, ProductId)
+    INCLUDE (Quantity, UnitPrice);
+
+CREATE NONCLUSTERED INDEX IX_OrderItems_ProductId
+    ON dbo.OrderItems (ProductId)
+    INCLUDE (OrderId, Quantity, UnitPrice);
+
 -- Initial role data
 INSERT INTO Roles (RoleName)
 VALUES ('Admin'), ('Customer');
