@@ -1,6 +1,10 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
 using ECommerce.API.Data;
 using ECommerce.API.DTOs;
 using ECommerce.API.DTOs.Cart;
@@ -10,6 +14,7 @@ using ECommerce.API.DTOs.Orders;
 using ECommerce.API.DTOs.Payments;
 using ECommerce.API.DTOs.Products;
 using ECommerce.API.Models;
+using ECommerce.API.Services.Interfaces;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -19,6 +24,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.Tokens;
+using Moq;
 
 namespace ECommerce.Tests;
 
@@ -417,5 +424,209 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
 
         var cancelCompletedResp = await customerClient.PutAsync($"/api/orders/{order.OrderId}/cancel", null);
         Assert.Equal(HttpStatusCode.BadRequest, cancelCompletedResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task JwtMiddleware_ExpiredTamperedAndMalformedTokens_ShouldReturnUnauthorized()
+    {
+        var handler = new JwtSecurityTokenHandler();
+        var validKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(CustomWebApplicationFactory.TestJwtKey));
+        var wrongKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("WrongSigningKey_MustFailValidation_2026!"));
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "999"),
+            new Claim(ClaimTypes.Email, "expired@test.com"),
+            new Claim(ClaimTypes.Role, "Customer")
+        };
+
+        var expiredToken = handler.WriteToken(new JwtSecurityToken(
+            issuer: "ECommerce.API.Test",
+            audience: "ECommerce.Client.Test",
+            claims: claims,
+            notBefore: DateTime.UtcNow.AddMinutes(-15),
+            expires: DateTime.UtcNow.AddMinutes(-5),
+            signingCredentials: new SigningCredentials(validKey, SecurityAlgorithms.HmacSha256)));
+
+        var tamperedToken = handler.WriteToken(new JwtSecurityToken(
+            issuer: "ECommerce.API.Test",
+            audience: "ECommerce.Client.Test",
+            claims: claims,
+            notBefore: DateTime.UtcNow.AddMinutes(-1),
+            expires: DateTime.UtcNow.AddMinutes(30),
+            signingCredentials: new SigningCredentials(wrongKey, SecurityAlgorithms.HmacSha256)));
+
+        using var client = _factory.CreateClient();
+
+        foreach (var badToken in new[] { expiredToken, tamperedToken, "not.a.valid.jwt" })
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", badToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/orders")).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task AuthLogin_WrongPasswordAndInactiveAccount_ShouldReturnUnauthorizedAndForbidden()
+    {
+        var email = $"inactive_{Guid.NewGuid():N}@example.com";
+        using var client = _factory.CreateClient();
+
+        var regResp = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequestDto
+        {
+            FullName = "Day7 Lock Test",
+            Email = email,
+            Password = "Password@123"
+        });
+        regResp.EnsureSuccessStatusCode();
+
+        var badPassResp = await client.PostAsJsonAsync("/api/auth/login", new LoginRequestDto
+        {
+            Email = email,
+            Password = "WrongPassword@999"
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, badPassResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ECommerceDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Email == email);
+            user.AccountStatus = "Inactive";
+            await db.SaveChangesAsync();
+        }
+
+        var inactiveResp = await client.PostAsJsonAsync("/api/auth/login", new LoginRequestDto
+        {
+            Email = email,
+            Password = "Password@123"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, inactiveResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Checkout_InsufficientStockDuplicatePaymentAndCrossUserAccess_ShouldEnforceBusinessRules()
+    {
+        using var adminClient = _factory.CreateClient();
+        adminClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await LoginAsAsync(adminClient, "admin@test.com", "Admin@12345"));
+
+        var catResp = await adminClient.PostAsJsonAsync("/api/categories", new CreateCategoryDto
+        {
+            CategoryName = $"SecCat_{Guid.NewGuid():N}"[..24]
+        });
+        catResp.EnsureSuccessStatusCode();
+        var cat = await catResp.Content.ReadFromJsonAsync<CategoryResponseDto>();
+
+        var prodResp = await adminClient.PostAsJsonAsync("/api/products", new CreateProductDto
+        {
+            ProductName = "Day7 Mechanical Keycap",
+            Price = 800m,
+            CategoryId = cat!.CategoryId
+        });
+        prodResp.EnsureSuccessStatusCode();
+        var prod = await prodResp.Content.ReadFromJsonAsync<ProductResponseDto>();
+
+        var invResp = await adminClient.PostAsJsonAsync("/api/inventory", new CreateInventoryDto
+        {
+            ProductId = prod!.ProductId,
+            StockQuantity = 3
+        });
+        invResp.EnsureSuccessStatusCode();
+
+        using var customerAClient = _factory.CreateClient();
+        customerAClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await RegisterUniqueCustomerAsync(customerAClient));
+
+        var cartAdd = await customerAClient.PostAsJsonAsync("/api/cart/items", new AddCartItemDto
+        {
+            ProductId = prod.ProductId,
+            Quantity = 3
+        });
+        cartAdd.EnsureSuccessStatusCode();
+
+        // Admin lowers stock to 1 before Customer A checks out
+        var decResp = await adminClient.PutAsJsonAsync(
+            $"/api/inventory/product/{prod.ProductId}/decrease",
+            new AdjustStockDto { Quantity = 2 });
+        decResp.EnsureSuccessStatusCode();
+
+        var shortageCheckout = await customerAClient.PostAsJsonAsync("/api/orders", new PlaceOrderRequestDto
+        {
+            DeliveryAddress = "14 Church Street, Bengaluru 560001"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, shortageCheckout.StatusCode);
+
+        // Adjust cart quantity to 1 and place valid order
+        var cart = await customerAClient.GetFromJsonAsync<CartResponseDto>("/api/cart");
+        var cartItemId = cart!.Items.Single(i => i.ProductId == prod.ProductId).CartItemId;
+        var updCart = await customerAClient.PutAsJsonAsync($"/api/cart/items/{cartItemId}", new UpdateCartItemDto { Quantity = 1 });
+        updCart.EnsureSuccessStatusCode();
+
+        var validOrderResp = await customerAClient.PostAsJsonAsync("/api/orders", new PlaceOrderRequestDto
+        {
+            DeliveryAddress = "14 Church Street, Bengaluru 560001"
+        });
+        Assert.Equal(HttpStatusCode.Created, validOrderResp.StatusCode);
+        var order = await validOrderResp.Content.ReadFromJsonAsync<OrderResponseDto>();
+
+        // Duplicate payment blocked with 409 Conflict
+        var pay1 = await customerAClient.PostAsJsonAsync("/api/payments", new CreatePaymentDto
+        {
+            OrderId = order!.OrderId,
+            PaymentMethod = "UPI"
+        });
+        Assert.Equal(HttpStatusCode.Created, pay1.StatusCode);
+
+        var payDup = await customerAClient.PostAsJsonAsync("/api/payments", new CreatePaymentDto
+        {
+            OrderId = order.OrderId,
+            PaymentMethod = "Card"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, payDup.StatusCode);
+
+        // Customer B cannot view, cancel, or pay for Customer A's order
+        using var customerBClient = _factory.CreateClient();
+        customerBClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await RegisterUniqueCustomerAsync(customerBClient));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await customerBClient.GetAsync($"/api/orders/{order.OrderId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await customerBClient.PutAsync($"/api/orders/{order.OrderId}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await customerBClient.PostAsJsonAsync("/api/payments", new CreatePaymentDto { OrderId = order.OrderId, PaymentMethod = "UPI" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await customerBClient.GetAsync($"/api/payments/order/{order.OrderId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task GlobalExceptionHandler_UnhandledException_ShouldReturnProblemDetailsWithoutLeakingInternals()
+    {
+        using var throwingFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IAuthService>();
+                var authMock = new Mock<IAuthService>();
+                authMock
+                    .Setup(s => s.LoginAsync(It.IsAny<LoginRequestDto>()))
+                    .ThrowsAsync(new InvalidOperationException("Simulated sensitive DB connection detail"));
+                services.AddScoped(_ => authMock.Object);
+            });
+        });
+
+        using var client = throwingFactory.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequestDto
+        {
+            Email = "any@test.com",
+            Password = "Password@123"
+        });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Simulated sensitive DB connection detail", body);
+        Assert.DoesNotContain("InvalidOperationException", body);
+
+        using var doc = JsonDocument.Parse(body);
+        Assert.Equal(500, doc.RootElement.GetProperty("status").GetInt32());
+        Assert.True(doc.RootElement.TryGetProperty("traceId", out var traceId));
+        Assert.False(string.IsNullOrWhiteSpace(traceId.GetString()));
     }
 }
