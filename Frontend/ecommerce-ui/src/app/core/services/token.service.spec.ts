@@ -51,4 +51,26 @@ describe('TokenService', () => {
     expect(service.getUser()).toBeNull();
     expect(localStorage.getItem('ecommerce_user')).toBeNull();
   });
+
+  it('should validate JWT expiration claims and auto-clear expired tokens', () => {
+    const encodePart = (obj: object) =>
+      btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const header = encodePart({ alg: 'HS256', typ: 'JWT' });
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const pastExp = Math.floor(Date.now() / 1000) - 60;
+
+    const validJwt = `${header}.${encodePart({ exp: futureExp })}.sig`;
+    const expiredJwt = `${header}.${encodePart({ exp: pastExp })}.sig`;
+
+    service.saveToken(validJwt);
+    expect(service.isTokenExpired()).toBe(false);
+    expect(service.hasToken()).toBe(true);
+
+    service.saveToken(expiredJwt);
+    expect(service.isTokenExpired()).toBe(true);
+    expect(service.hasToken()).toBe(false);
+    expect(localStorage.getItem('ecommerce_token')).toBeNull();
+
+    expect(service.isTokenExpired('not.valid-base64!@#$.sig')).toBe(true);
+  });
 });

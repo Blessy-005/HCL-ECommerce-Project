@@ -120,4 +120,23 @@ describe('AuthService', () => {
     expect(service.token).toBeNull();
     expect(service.getUserRole()).toBeNull();
   });
+
+  it('should return false and clear expired JWT session on isAuthenticated()', () => {
+    const encodePart = (obj: object) =>
+      btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const expiredJwt = `${encodePart({ alg: 'HS256', typ: 'JWT' })}.${encodePart({
+      exp: Math.floor(Date.now() / 1000) - 30
+    })}.sig`;
+
+    tokenService.saveUser({ ...mockAuthResponse, token: expiredJwt });
+    let observedUser: AuthResponse | null = mockAuthResponse;
+    const sub = service.currentUser$.subscribe(u => {
+      observedUser = u;
+    });
+
+    expect(service.isAuthenticated()).toBe(false);
+    expect(observedUser).toBeNull();
+    expect(tokenService.getUser()).toBeNull();
+    sub.unsubscribe();
+  });
 });
