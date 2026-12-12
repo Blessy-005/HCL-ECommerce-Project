@@ -4,6 +4,8 @@ using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Security.Claims;
 
 namespace ECommerce.API.Controllers;
@@ -14,10 +16,14 @@ namespace ECommerce.API.Controllers;
 public class PaymentsController : ControllerBase
 {
     private readonly ECommerceDbContext _context;
+    private readonly ILogger<PaymentsController> _logger;
 
-    public PaymentsController(ECommerceDbContext context)
+    public PaymentsController(
+        ECommerceDbContext context,
+        ILogger<PaymentsController>? logger = null)
     {
         _context = context;
+        _logger = logger ?? NullLogger<PaymentsController>.Instance;
     }
 
     private int? GetCurrentUserId()
@@ -86,6 +92,14 @@ public class PaymentsController : ControllerBase
 
         _context.Payments.Add(payment);
         await _context.SaveChangesAsync();
+
+        _logger.LogInformation(
+            "Simulated payment created: PaymentId={PaymentId}, OrderId={OrderId}, UserId={UserId}, Method={PaymentMethod}, Amount={Amount}.",
+            payment.PaymentId,
+            payment.OrderId,
+            userId.Value,
+            payment.PaymentMethod,
+            payment.Amount);
 
         return CreatedAtAction(
             nameof(GetPaymentByOrderId),
@@ -157,6 +171,13 @@ public class PaymentsController : ControllerBase
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        _logger.LogInformation(
+            "Simulated payment status updated: PaymentId={PaymentId}, OrderId={OrderId}, PaymentStatus={PaymentStatus}, OrderStatus={OrderStatus}.",
+            payment.PaymentId,
+            payment.OrderId,
+            payment.PaymentStatus,
+            payment.Order.Status);
 
         return Ok(MapPayment(payment));
     }

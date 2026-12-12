@@ -4,6 +4,8 @@ using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Security.Claims;
 
 namespace ECommerce.API.Controllers;
@@ -14,10 +16,14 @@ namespace ECommerce.API.Controllers;
 public class OrdersController : ControllerBase
 {
     private readonly ECommerceDbContext _context;
+    private readonly ILogger<OrdersController> _logger;
 
-    public OrdersController(ECommerceDbContext context)
+    public OrdersController(
+        ECommerceDbContext context,
+        ILogger<OrdersController>? logger = null)
     {
         _context = context;
+        _logger = logger ?? NullLogger<OrdersController>.Instance;
     }
 
     private int? GetCurrentUserId()
@@ -111,9 +117,21 @@ public class OrdersController : ControllerBase
                 await transaction.RollbackAsync();
 
                 if (inventory == null)
+                {
+                    _logger.LogWarning(
+                        "Checkout failed for UserId={UserId}: inventory not configured for ProductId={ProductId}.",
+                        userId.Value,
+                        item.ProductId);
                     return Conflict(
                         $"Inventory is not configured for {item.Product.ProductName}.");
+                }
 
+                _logger.LogWarning(
+                    "Checkout failed for UserId={UserId}: insufficient stock for ProductId={ProductId} (Available={Available}, Requested={Requested}).",
+                    userId.Value,
+                    item.ProductId,
+                    inventory.StockQuantity,
+                    item.Quantity);
                 return Conflict(
                     $"Insufficient stock for {item.Product.ProductName}. " +
                     $"Available: {inventory.StockQuantity}, requested: {item.Quantity}.");
@@ -146,6 +164,13 @@ public class OrdersController : ControllerBase
         await _context.SaveChangesAsync();
 
         await transaction.CommitAsync();
+
+        _logger.LogInformation(
+            "Order placed: OrderId={OrderId}, UserId={UserId}, TotalAmount={TotalAmount}, ItemCount={ItemCount}.",
+            order.OrderId,
+            userId.Value,
+            order.TotalAmount,
+            order.OrderItems.Count);
 
         return CreatedAtAction(
             nameof(GetOrderById),
@@ -269,6 +294,12 @@ public class OrdersController : ControllerBase
         await transaction.CommitAsync();
 
         order.Status = "Cancelled";
+
+        _logger.LogInformation(
+            "Order cancelled and stock restored: OrderId={OrderId}, UserId={UserId}, RestoredItems={ItemCount}.",
+            order.OrderId,
+            userId.Value,
+            order.OrderItems.Count);
 
         return Ok(new CancelOrderResponseDto
         {

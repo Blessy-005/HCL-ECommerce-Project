@@ -6,6 +6,8 @@ using ECommerce.API.Repositories.Interfaces;
 using ECommerce.API.Services.Common;
 using ECommerce.API.Services.Interfaces;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ECommerce.API.Services;
 
@@ -14,6 +16,7 @@ public partial class AuthService : IAuthService
     private readonly IUserRepository _userRepository;
     private readonly IJwtService _jwtService;
     private readonly IPasswordHasher<User> _passwordHasher;
+    private readonly ILogger<AuthService> _logger;
 
     [GeneratedRegex(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,100}$")]
     private static partial Regex PasswordComplexityRegex();
@@ -21,11 +24,13 @@ public partial class AuthService : IAuthService
     public AuthService(
         IUserRepository userRepository,
         IJwtService jwtService,
-        IPasswordHasher<User> passwordHasher)
+        IPasswordHasher<User> passwordHasher,
+        ILogger<AuthService>? logger = null)
     {
         _userRepository = userRepository;
         _jwtService = jwtService;
         _passwordHasher = passwordHasher;
+        _logger = logger ?? NullLogger<AuthService>.Instance;
     }
 
     private static bool IsValidEmail(string? email)
@@ -61,12 +66,18 @@ public partial class AuthService : IAuthService
 
         var email = request.Email.Trim().ToLowerInvariant();
         if (await _userRepository.EmailExistsAsync(email))
+        {
+            _logger.LogWarning("Registration rejected because email is already registered.");
             return ServiceResult<AuthResponseDto>.Conflict("Email is already registered.");
+        }
 
         // Public registration always assigns Customer role server-side.
         var customerRole = await _userRepository.GetRoleByNameAsync("Customer");
         if (customerRole == null)
+        {
+            _logger.LogError("Registration failed because Customer role is not configured.");
             return ServiceResult<AuthResponseDto>.InternalError("Customer role is not configured.");
+        }
 
         var user = new User
         {
@@ -81,6 +92,8 @@ public partial class AuthService : IAuthService
 
         var savedUser = await _userRepository.AddAsync(user);
         var token = _jwtService.GenerateToken(savedUser, customerRole.RoleName);
+
+        _logger.LogInformation("Registered customer UserId={UserId} Role={Role}.", savedUser.UserId, customerRole.RoleName);
 
         return ServiceResult<AuthResponseDto>.Ok(new AuthResponseDto
         {
@@ -105,18 +118,28 @@ public partial class AuthService : IAuthService
         var user = await _userRepository.GetByEmailWithRoleAsync(email);
 
         if (user == null)
+        {
+            _logger.LogWarning("Failed login attempt: unknown user account.");
             return ServiceResult<AuthResponseDto>.Unauthorized("Invalid email or password.");
+        }
 
         var verificationResult = _passwordHasher.VerifyHashedPassword(
             user, user.PasswordHash, request.Password);
 
         if (verificationResult == PasswordVerificationResult.Failed)
+        {
+            _logger.LogWarning("Failed login attempt due to invalid password for UserId={UserId}.", user.UserId);
             return ServiceResult<AuthResponseDto>.Unauthorized("Invalid email or password.");
+        }
 
         if (!string.Equals(user.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning("Blocked login attempt for inactive account UserId={UserId}.", user.UserId);
             return ServiceResult<AuthResponseDto>.Forbidden("Account is inactive. Please contact an administrator.");
+        }
 
         var token = _jwtService.GenerateToken(user, user.Role.RoleName);
+        _logger.LogInformation("Successful login for UserId={UserId} Role={Role}.", user.UserId, user.Role.RoleName);
 
         return ServiceResult<AuthResponseDto>.Ok(new AuthResponseDto
         {

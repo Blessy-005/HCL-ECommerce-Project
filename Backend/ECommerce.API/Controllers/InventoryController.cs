@@ -4,6 +4,8 @@ using ECommerce.API.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ECommerce.API.Controllers;
 
@@ -13,10 +15,14 @@ namespace ECommerce.API.Controllers;
 public class InventoryController : ControllerBase
 {
     private readonly ECommerceDbContext _context;
+    private readonly ILogger<InventoryController> _logger;
 
-    public InventoryController(ECommerceDbContext context)
+    public InventoryController(
+        ECommerceDbContext context,
+        ILogger<InventoryController>? logger = null)
     {
         _context = context;
+        _logger = logger ?? NullLogger<InventoryController>.Instance;
     }
 
     private static string ResolveStockStatus(int stockQuantity, int reorderLevel)
@@ -268,6 +274,12 @@ public class InventoryController : ControllerBase
 
         await _context.SaveChangesAsync();
 
+        _logger.LogInformation(
+            "Inventory increased: ProductId={ProductId}, Added={Delta}, NewStock={StockQuantity}.",
+            productId,
+            request.Quantity,
+            inventory.StockQuantity);
+
         return Ok(MapInventory(inventory));
     }
 
@@ -291,12 +303,25 @@ public class InventoryController : ControllerBase
             return NotFound("Inventory record not found.");
 
         if (inventory.StockQuantity < request.Quantity)
+        {
+            _logger.LogWarning(
+                "Rejected stock decrease below zero for ProductId={ProductId}: Available={Available}, Requested={Requested}.",
+                productId,
+                inventory.StockQuantity,
+                request.Quantity);
             return BadRequest("Insufficient stock. Cannot reduce stock below zero.");
+        }
 
         inventory.StockQuantity -= request.Quantity;
         inventory.LastUpdated = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
+
+        _logger.LogInformation(
+            "Inventory decreased: ProductId={ProductId}, Subtracted={Delta}, NewStock={StockQuantity}.",
+            productId,
+            request.Quantity,
+            inventory.StockQuantity);
 
         return Ok(MapInventory(inventory));
     }

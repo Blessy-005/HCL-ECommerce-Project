@@ -1,4 +1,5 @@
 using ECommerce.API.Data;
+using ECommerce.API.Middleware;
 using ECommerce.API.Models;
 using ECommerce.API.Repositories;
 using ECommerce.API.Repositories.Interfaces;
@@ -25,7 +26,14 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddProblemDetails();
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
+    };
+});
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -93,10 +101,8 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
     await DevelopmentDataSeeder.SeedDevelopmentUsersAsync(app.Services);
 }
-else if (!app.Environment.IsEnvironment("Testing"))
-{
-    app.UseExceptionHandler();
-}
+
+app.UseExceptionHandler();
 
 if (app.Configuration.GetValue<bool>("HttpsRedirection:Enabled"))
 {
