@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { CartService } from '../../core/services/cart.service';
 import { NavbarComponent } from '../../shared/components/navbar.component';
 
 @Component({
@@ -22,7 +23,9 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
             <p><strong>Role:</strong> {{ user.role }}</p>
           </div>
           @if (user.role === 'Admin') {
-            <a class="action-link" routerLink="/admin/products">Open Admin Portal</a>
+            <a class="action-link" routerLink="/admin/dashboard">Open Admin Dashboard</a>
+            <a class="action-link secondary-link" routerLink="/admin/inventory">Manage Inventory</a>
+            <a class="action-link secondary-link" routerLink="/admin/products">Manage Products</a>
             <a class="action-link secondary-link" routerLink="/admin/categories">Manage Categories</a>
           } @else {
             <a class="action-link" routerLink="/products">Explore Products</a>
@@ -40,9 +43,11 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
 })
 export class HomeComponent {
   auth = inject(AuthService);
+  private cartService = inject(CartService);
   private router = inject(Router);
 
   logout(): void {
+    this.cartService.resetCartState();
     this.auth.logout();
     void this.router.navigate(['/login']);
   }

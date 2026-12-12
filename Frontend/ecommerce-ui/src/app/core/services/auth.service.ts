@@ -53,7 +53,11 @@ export class AuthService {
   }
 
   isAuthenticated(): boolean {
-    return this.tokenService.hasToken();
+    const valid = this.tokenService.hasToken();
+    if (!valid && this.currentUserSubject.value !== null) {
+      this.currentUserSubject.next(null);
+    }
+    return valid;
   }
 
   getUserRole(): string | null {

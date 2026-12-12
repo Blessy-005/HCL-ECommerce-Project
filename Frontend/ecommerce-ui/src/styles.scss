@@ -1250,3 +1250,18 @@ body {
   border: 1px solid #cbd5e1;
   border-radius: 8px;
 }
+
+
+/* Day 7 Accessibility & Responsive Navigation Polish */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #245bd6;
+  outline-offset: 2px;
+}
+
+.store-header nav {
+  flex-wrap: wrap;
+}

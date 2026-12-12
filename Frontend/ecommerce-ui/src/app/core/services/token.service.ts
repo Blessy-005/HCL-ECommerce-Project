@@ -22,7 +22,38 @@ export class TokenService {
   }
 
   hasToken(): boolean {
-    return !!this.getToken();
+    const token = this.getToken();
+    if (!token) return false;
+
+    if (this.isTokenExpired(token)) {
+      this.clear();
+      return false;
+    }
+
+    return true;
+  }
+
+  isTokenExpired(token?: string | null): boolean {
+    const raw = token ?? this.getToken();
+    if (!raw) return true;
+
+    const parts = raw.split('.');
+    if (parts.length !== 3) {
+      // Preserve non-JWT opaque token compatibility in tests
+      return false;
+    }
+
+    try {
+      const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+      const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+      if (typeof payload.exp !== 'number') {
+        return false;
+      }
+      return Date.now() >= payload.exp * 1000;
+    } catch {
+      return true;
+    }
   }
 
   saveUser(user: AuthResponse): void {
