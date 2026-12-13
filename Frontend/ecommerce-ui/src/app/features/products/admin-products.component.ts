@@ -1,9 +1,10 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { ProductService } from '../../core/services/product.service';
 import { Product } from '../../core/models/product.model';
-import { NavbarComponent } from '../../shared/components/navbar.component';
+import { AdminShellComponent } from '../../shared/components/admin-shell.component';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 import { ActiveStatusPipe } from '../../shared/pipes/active-status.pipe';
 import { TruncatePipe } from '../../shared/pipes/truncate.pipe';
 import { StatusHighlightDirective } from '../../shared/directives/status-highlight.directive';
@@ -14,19 +15,26 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
   imports: [
     CommonModule,
     RouterLink,
-    NavbarComponent,
+    AdminShellComponent,
+    ConfirmDialogComponent,
     ActiveStatusPipe,
     TruncatePipe,
     StatusHighlightDirective
   ],
   template: `
-    <app-navbar />
-
-    <main class="management-page">
+    <app-admin-shell pageTitle="Product Management">
       <section class="catalogue-heading">
         <p class="eyebrow">CATALOG ADMINISTRATION</p>
-        <h1>Product Management</h1>
-        <p>Manage store products, pricing, categories, and availability status.</p>
+        <div class="card-header-row" style="margin-bottom: 0;">
+          <div>
+            <h1>Product Management</h1>
+            <p>Manage store products, pricing, categories, and availability status.</p>
+          </div>
+          <div class="header-actions">
+            <a routerLink="/admin/categories" class="secondary-btn link-btn">Manage Categories</a>
+            <a routerLink="/admin/products/new" class="primary-btn link-btn">+ Add Product</a>
+          </div>
+        </div>
       </section>
 
       @if (message()) {
@@ -37,25 +45,39 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
 
       <section class="management-card">
         <div class="card-header-row">
-          <h2>Products ({{ products().length }})</h2>
+          <h2 style="margin: 0;">Products ({{ filteredProducts().length }})</h2>
           <div class="header-actions">
-            <a routerLink="/admin/categories" class="link-pill secondary-pill">Manage Categories</a>
-            <a routerLink="/admin/products/new" class="primary-btn link-btn">+ Add Product</a>
+            <input
+              type="search"
+              class="search-input"
+              style="min-width: 220px;"
+              placeholder="Filter products..."
+              aria-label="Filter products table"
+              [value]="searchQuery()"
+              (input)="searchQuery.set($any($event.target).value)"
+            />
           </div>
         </div>
 
         @if (loading()) {
-          <p class="status-message">Loading products...</p>
+          <div class="loading-panel" style="border: 0; box-shadow: none; padding: 28px 0;" role="status">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="muted-meta" style="margin: 0; font-size: 15px;">Loading products...</p>
+          </div>
         } @else if (errorMessage()) {
           <p class="cart-error" role="alert">{{ errorMessage() }}</p>
           <div class="center-actions">
             <button type="button" class="primary-btn" (click)="loadProducts()">Retry</button>
           </div>
-        } @else if (products().length === 0) {
-          <section class="empty-cart">
+        } @else if (filteredProducts().length === 0) {
+          <section class="empty-cart" style="border: 0; box-shadow: none;">
             <h3>No products found</h3>
-            <p>Add your first product to populate the catalog.</p>
-            <a routerLink="/admin/products/new" class="cart-action">Add Product</a>
+            <p>{{ searchQuery() ? 'Try clearing your filter query.' : 'Add your first product to populate the catalog.' }}</p>
+            @if (searchQuery()) {
+              <button type="button" class="secondary-btn" (click)="searchQuery.set('')">Clear Filter</button>
+            } @else {
+              <a routerLink="/admin/products/new" class="primary-btn link-btn">Add Product</a>
+            }
           </section>
         } @else {
           <div class="table-wrapper">
@@ -71,7 +93,7 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
                 </tr>
               </thead>
               <tbody>
-                @for (product of products(); track product.productId) {
+                @for (product of filteredProducts(); track product.productId) {
                   <tr>
                     <td><strong>{{ product.productName }}</strong></td>
                     <td>{{ product.description | truncate:50 }}</td>
@@ -85,21 +107,21 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
                     <td class="action-cell">
                       <button
                         type="button"
-                        class="table-btn view-btn"
+                        class="small-btn view-btn"
                         (click)="viewDetails(product.productId)">
                         Details
                       </button>
                       <button
                         type="button"
-                        class="table-btn edit-btn"
+                        class="small-btn edit-btn"
                         (click)="editProduct(product.productId)">
                         Edit
                       </button>
                       <button
                         type="button"
-                        class="table-btn delete-btn"
+                        class="small-btn delete-btn"
                         [disabled]="deletingId() === product.productId"
-                        (click)="deleteProduct(product)">
+                        (click)="requestDelete(product)">
                         {{ deletingId() === product.productId ? 'Deleting...' : 'Delete' }}
                       </button>
                     </td>
@@ -110,7 +132,17 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
           </div>
         }
       </section>
-    </main>
+    </app-admin-shell>
+
+    <app-confirm-dialog
+      [open]="pendingDeleteProduct() !== null"
+      [title]="deleteDialogTitle()"
+      message="This will remove the product from the active catalog."
+      confirmLabel="Delete Product"
+      cancelLabel="Cancel"
+      (confirmed)="confirmDelete()"
+      (cancelled)="pendingDeleteProduct.set(null)"
+    />
   `
 })
 export class AdminProductsComponent implements OnInit {
@@ -118,11 +150,28 @@ export class AdminProductsComponent implements OnInit {
   private router = inject(Router);
 
   products = signal<Product[]>([]);
+  searchQuery = signal('');
+  filteredProducts = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    if (!q) return this.products();
+    return this.products().filter(
+      p =>
+        p.productName.toLowerCase().includes(q) ||
+        (p.description ?? '').toLowerCase().includes(q) ||
+        (p.categoryName || p.category?.categoryName || '').toLowerCase().includes(q)
+    );
+  });
+
   loading = signal(true);
   deletingId = signal<number | null>(null);
   errorMessage = signal('');
   message = signal('');
   messageIsError = signal(false);
+  pendingDeleteProduct = signal<Product | null>(null);
+  deleteDialogTitle = computed(() => {
+    const p = this.pendingDeleteProduct();
+    return p ? `Delete Product "${p.productName}"?` : 'Delete Product?';
+  });
 
   ngOnInit(): void {
     this.loadProducts();
@@ -156,11 +205,26 @@ export class AdminProductsComponent implements OnInit {
     void this.router.navigate(['/admin/products/edit', productId]);
   }
 
+  requestDelete(product: Product): void {
+    this.pendingDeleteProduct.set(product);
+  }
+
+  confirmDelete(): void {
+    const product = this.pendingDeleteProduct();
+    this.pendingDeleteProduct.set(null);
+    if (product) {
+      this.executeDelete(product);
+    }
+  }
+
   deleteProduct(product: Product): void {
     if (!confirm(`Delete product "${product.productName}"?`)) {
       return;
     }
+    this.executeDelete(product);
+  }
 
+  private executeDelete(product: Product): void {
     this.deletingId.set(product.productId);
     this.message.set('');
     this.messageIsError.set(false);

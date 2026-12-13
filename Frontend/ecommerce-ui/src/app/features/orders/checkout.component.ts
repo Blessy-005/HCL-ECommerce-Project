@@ -16,6 +16,7 @@ import { CartService } from '../../core/services/cart.service';
 import { OrderService } from '../../core/services/order.service';
 import { CartResponse } from '../../core/models/cart.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
+import { SiteFooterComponent } from '../../shared/components/site-footer.component';
 
 export function noWhitespaceOnlyValidator(): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
@@ -78,30 +79,50 @@ export function combinedAddressLengthValidator(minLength: number, maxLength: num
 @Component({
   selector: 'app-checkout',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, NavbarComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, NavbarComponent, SiteFooterComponent],
   template: `
     <app-navbar />
 
     <main class="cart-page">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a routerLink="/">Home</a>
+        <span aria-hidden="true">/</span>
+        <a routerLink="/cart">Shopping Cart</a>
+        <span aria-hidden="true">/</span>
+        <span>Checkout</span>
+      </nav>
+
       <section class="cart-heading">
-        <p class="eyebrow">CHECKOUT</p>
+        <p class="eyebrow" style="margin: 0 0 6px; color: var(--primary); font-size: 12px; font-weight: 800; letter-spacing: 0.08em;">CHECKOUT</p>
         <h1>Delivery &amp; Order Review</h1>
-        <p>Enter your shipping address and review your items before placing the order.</p>
+        <p>Enter your shipping address and verify your items before confirming.</p>
       </section>
 
       @if (loadingCart()) {
-        <p class="cart-status">Loading your checkout summary...</p>
+        <div class="loading-panel" role="status">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="muted-meta" style="margin: 0; font-size: 15px;">Loading your checkout summary...</p>
+        </div>
       } @else if (loadError()) {
-        <p class="cart-error" role="alert">{{ loadError() }}</p>
-        <div class="center-actions">
-          <button type="button" class="cart-action" (click)="loadCart()">Retry</button>
-          <a routerLink="/cart" class="cart-action secondary-link">Back to Cart</a>
+        <div class="management-card">
+          <p class="cart-error" role="alert">{{ loadError() }}</p>
+          <div class="center-actions">
+            <button type="button" class="primary-btn" (click)="loadCart()">Retry</button>
+            <a routerLink="/cart" class="secondary-btn link-btn">Back to Cart</a>
+          </div>
         </div>
       } @else if (!cart() || cart()!.items.length === 0) {
         <section class="empty-cart">
+          <div class="empty-cart-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="9" cy="21" r="1" />
+              <circle cx="20" cy="21" r="1" />
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+            </svg>
+          </div>
           <h2>Your cart is empty</h2>
           <p>Add products before checking out.</p>
-          <a routerLink="/products" class="cart-action">Explore Products</a>
+          <a routerLink="/products" class="primary-btn link-btn">Explore Products</a>
         </section>
       } @else if (cart(); as currentCart) {
         @if (submitError()) {
@@ -283,6 +304,8 @@ export function combinedAddressLengthValidator(minLength: number, maxLength: num
         </section>
       }
     </main>
+
+    <app-site-footer />
   `
 })
 export class CheckoutComponent implements OnInit {

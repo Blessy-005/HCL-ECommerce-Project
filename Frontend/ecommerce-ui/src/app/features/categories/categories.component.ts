@@ -1,10 +1,11 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { CategoryService } from '../../core/services/category.service';
 import { Category, CreateCategoryRequest } from '../../core/models/category.model';
-import { NavbarComponent } from '../../shared/components/navbar.component';
+import { AdminShellComponent } from '../../shared/components/admin-shell.component';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 import { CategoryFormComponent } from './category-form.component';
 import { ActiveStatusPipe } from '../../shared/pipes/active-status.pipe';
 import { TruncatePipe } from '../../shared/pipes/truncate.pipe';
@@ -16,20 +17,24 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
   imports: [
     CommonModule,
     RouterLink,
-    NavbarComponent,
+    AdminShellComponent,
+    ConfirmDialogComponent,
     CategoryFormComponent,
     ActiveStatusPipe,
     TruncatePipe,
     StatusHighlightDirective
   ],
   template: `
-    <app-navbar />
-
-    <main class="management-page">
+    <app-admin-shell pageTitle="Category Management">
       <section class="catalogue-heading">
         <p class="eyebrow">CATALOG ADMINISTRATION</p>
-        <h1>Category Management</h1>
-        <p>Create, update, activate, or remove product categories.</p>
+        <div class="card-header-row" style="margin-bottom: 0;">
+          <div>
+            <h1>Category Management</h1>
+            <p>Create, update, activate, or remove product categories.</p>
+          </div>
+          <a routerLink="/admin/products" class="secondary-btn link-btn">Manage Products</a>
+        </div>
       </section>
 
       @if (message()) {
@@ -48,21 +53,32 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
 
         <section class="management-card">
           <div class="card-header-row">
-            <h2>All Categories ({{ categories().length }})</h2>
-            <a routerLink="/admin/products" class="link-pill">Manage Products</a>
+            <h2 style="margin: 0;">All Categories ({{ filteredCategories().length }})</h2>
+            <input
+              type="search"
+              class="search-input"
+              style="max-width: 210px;"
+              placeholder="Search categories..."
+              aria-label="Search categories"
+              [value]="searchQuery()"
+              (input)="searchQuery.set($any($event.target).value)"
+            />
           </div>
 
           @if (loading()) {
-            <p class="status-message">Loading categories...</p>
+            <div class="loading-panel" style="border: 0; box-shadow: none; padding: 28px 0;" role="status">
+              <div class="spinner" aria-hidden="true"></div>
+              <p class="muted-meta" style="margin: 0; font-size: 15px;">Loading categories...</p>
+            </div>
           } @else if (errorMessage()) {
             <p class="cart-error" role="alert">{{ errorMessage() }}</p>
             <div class="center-actions">
               <button type="button" class="primary-btn" (click)="loadCategories()">Retry</button>
             </div>
-          } @else if (categories().length === 0) {
-            <section class="empty-cart">
+          } @else if (filteredCategories().length === 0) {
+            <section class="empty-cart" style="border: 0; box-shadow: none;">
               <h3>No categories yet</h3>
-              <p>Use the form to add your first product category.</p>
+              <p>{{ searchQuery() ? 'No categories match your search query.' : 'Use the form to add your first product category.' }}</p>
             </section>
           } @else {
             <div class="table-wrapper">
@@ -76,7 +92,7 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
                   </tr>
                 </thead>
                 <tbody>
-                  @for (cat of categories(); track cat.categoryId) {
+                  @for (cat of filteredCategories(); track cat.categoryId) {
                     <tr>
                       <td><strong>{{ cat.categoryName }}</strong></td>
                       <td>{{ cat.description | truncate:55 }}</td>
@@ -88,15 +104,15 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
                       <td class="action-cell">
                         <button
                           type="button"
-                          class="table-btn edit-btn"
+                          class="small-btn edit-btn"
                           (click)="startEdit(cat)">
                           Edit
                         </button>
                         <button
                           type="button"
-                          class="table-btn delete-btn"
+                          class="small-btn delete-btn"
                           [disabled]="deletingId() === cat.categoryId"
-                          (click)="deleteCategory(cat)">
+                          (click)="requestDelete(cat)">
                           {{ deletingId() === cat.categoryId ? 'Deleting...' : 'Delete' }}
                         </button>
                       </td>
@@ -108,13 +124,34 @@ import { StatusHighlightDirective } from '../../shared/directives/status-highlig
           }
         </section>
       </section>
-    </main>
+    </app-admin-shell>
+
+    <app-confirm-dialog
+      [open]="pendingDeleteCategory() !== null"
+      [title]="deleteDialogTitle()"
+      message="Categories with linked products cannot be deleted until products are reassigned."
+      confirmLabel="Delete Category"
+      cancelLabel="Cancel"
+      (confirmed)="confirmDelete()"
+      (cancelled)="pendingDeleteCategory.set(null)"
+    />
   `
 })
 export class CategoriesComponent implements OnInit {
   private categoryService = inject(CategoryService);
 
   categories = signal<Category[]>([]);
+  searchQuery = signal('');
+  filteredCategories = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    if (!q) return this.categories();
+    return this.categories().filter(
+      c =>
+        c.categoryName.toLowerCase().includes(q) ||
+        (c.description ?? '').toLowerCase().includes(q)
+    );
+  });
+
   loading = signal(true);
   saving = signal(false);
   deletingId = signal<number | null>(null);
@@ -122,6 +159,11 @@ export class CategoriesComponent implements OnInit {
   errorMessage = signal('');
   message = signal('');
   messageIsError = signal(false);
+  pendingDeleteCategory = signal<Category | null>(null);
+  deleteDialogTitle = computed(() => {
+    const c = this.pendingDeleteCategory();
+    return c ? `Delete Category "${c.categoryName}"?` : 'Delete Category?';
+  });
 
   ngOnInit(): void {
     this.loadCategories();
@@ -132,8 +174,8 @@ export class CategoriesComponent implements OnInit {
     this.errorMessage.set('');
 
     this.categoryService.getCategories().subscribe({
-      next: list => {
-        this.categories.set(list);
+      next: cats => {
+        this.categories.set(cats);
         this.loading.set(false);
       },
       error: error => {
@@ -179,11 +221,26 @@ export class CategoriesComponent implements OnInit {
     });
   }
 
+  requestDelete(category: Category): void {
+    this.pendingDeleteCategory.set(category);
+  }
+
+  confirmDelete(): void {
+    const category = this.pendingDeleteCategory();
+    this.pendingDeleteCategory.set(null);
+    if (category) {
+      this.executeDelete(category);
+    }
+  }
+
   deleteCategory(category: Category): void {
     if (!confirm(`Delete category "${category.categoryName}"?`)) {
       return;
     }
+    this.executeDelete(category);
+  }
 
+  private executeDelete(category: Category): void {
     this.deletingId.set(category.categoryId);
     this.message.set('');
     this.messageIsError.set(false);

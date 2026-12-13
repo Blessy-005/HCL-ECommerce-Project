@@ -3,27 +3,25 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DashboardService } from '../../core/services/dashboard.service';
-import { NavbarComponent } from '../../shared/components/navbar.component';
+import { AdminShellComponent } from '../../shared/components/admin-shell.component';
 
 @Component({
   selector: 'app-admin-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterLink, NavbarComponent],
+  imports: [CommonModule, RouterLink, AdminShellComponent],
   template: `
-    <app-navbar />
-
-    <main class="management-page">
+    <app-admin-shell pageTitle="Dashboard">
       <section class="catalogue-heading">
         <p class="eyebrow">STORE ADMINISTRATION</p>
-        <div class="card-header-row">
+        <div class="card-header-row" style="margin-bottom: 0;">
           <div>
             <h1>Admin Dashboard</h1>
             <p>Live store performance, sales breakdowns, and inventory health alerts.</p>
           </div>
           <div class="header-actions">
             <a routerLink="/admin/inventory" class="primary-btn link-btn">Manage Inventory</a>
-            <a routerLink="/admin/products" class="link-pill secondary-pill">Products</a>
-            <button type="button" class="link-pill secondary-pill" (click)="refresh()">
+            <a routerLink="/admin/products" class="secondary-btn link-btn">Products</a>
+            <button type="button" class="secondary-btn" (click)="refresh()">
               Refresh
             </button>
           </div>
@@ -31,9 +29,10 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
       </section>
 
       @if (loading()) {
-        <section class="management-card">
-          <p class="status-message" role="status">Loading dashboard summary...</p>
-        </section>
+        <div class="loading-panel" role="status">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="muted-meta" style="margin: 0; font-size: 15px;">Loading dashboard summary...</p>
+        </div>
       } @else if (errorMessage()) {
         <section class="management-card">
           <p class="cart-error" role="alert">{{ errorMessage() }}</p>
@@ -185,7 +184,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
           <p>Refresh to fetch store metrics from the server.</p>
         </section>
       }
-    </main>
+    </app-admin-shell>
   `
 })
 export class AdminDashboardComponent implements OnInit {

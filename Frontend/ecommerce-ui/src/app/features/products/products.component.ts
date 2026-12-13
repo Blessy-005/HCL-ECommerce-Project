@@ -23,13 +23,15 @@ import { CartService } from '../../core/services/cart.service';
 import { Product } from '../../core/models/product.model';
 import { Category } from '../../core/models/category.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
+import { ProductVisualComponent } from '../../shared/components/product-visual.component';
+import { SiteFooterComponent } from '../../shared/components/site-footer.component';
 
 export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
 
 @Component({
   selector: 'app-products',
   standalone: true,
-  imports: [CommonModule, RouterLink, NavbarComponent],
+  imports: [CommonModule, RouterLink, NavbarComponent, ProductVisualComponent, SiteFooterComponent],
   template: `
     <app-navbar />
 
@@ -37,8 +39,29 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
       <section class="catalogue-heading">
         <p class="eyebrow">OUR COLLECTION</p>
         <h1>Explore Products</h1>
-        <p>Discover products available in our store.</p>
+        <p>Search by keyword, filter by category and price range, and sort results in real time.</p>
       </section>
+
+      @if (categories().length > 0) {
+        <div class="category-chip-strip" role="group" aria-label="Quick category filter">
+          <button
+            type="button"
+            class="category-chip"
+            [class.active]="selectedCategoryId() === null"
+            (click)="onCategoryChange('')">
+            All Categories
+          </button>
+          @for (cat of categories(); track cat.categoryId) {
+            <button
+              type="button"
+              class="category-chip"
+              [class.active]="selectedCategoryId() === cat.categoryId"
+              (click)="onCategoryChange(cat.categoryId.toString())">
+              {{ cat.categoryName }}
+            </button>
+          }
+        </div>
+      }
 
       @if (cartMessage()) {
         <p [class]="cartError() ? 'cart-error' : 'cart-message'" role="status">
@@ -50,7 +73,7 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
         <input
           type="search"
           class="search-input"
-          placeholder="Search products by name or description..."
+          placeholder="Search products..."
           aria-label="Search products"
           [value]="searchTerm()"
           (input)="onSearchInput($any($event.target).value)"
@@ -132,12 +155,25 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
       }
 
       @if (loading()) {
-        <p class="status-message">Loading products...</p>
+        <div class="loading-panel" role="status">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="muted-meta" style="margin: 0; font-size: 15px;">Loading products...</p>
+        </div>
       } @else if (errorMessage()) {
-        <p class="cart-error status-message" role="alert">{{ errorMessage() }}</p>
-        <button type="button" class="retry-button cart-action" (click)="loadProducts()">Retry</button>
+        <div class="management-card">
+          <p class="cart-error" role="alert">{{ errorMessage() }}</p>
+          <div class="center-actions">
+            <button type="button" class="retry-button cart-action" (click)="loadProducts()">Retry</button>
+          </div>
+        </div>
       } @else if (products().length === 0) {
         <section class="empty-cart">
+          <div class="empty-cart-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </div>
           <h2>{{ hasActiveFilters() ? 'No matching products' : 'No products available currently' }}</h2>
           <p>
             {{
@@ -147,20 +183,26 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
             }}
           </p>
           @if (hasActiveFilters()) {
-            <button type="button" class="cart-action" (click)="resetFilters()">Reset Filters</button>
+            <button type="button" class="primary-btn" (click)="resetFilters()">Reset Filters</button>
           }
         </section>
       } @else {
-        <p class="product-count">{{ totalCount() }} products found</p>
+        <div class="catalogue-toolbar-meta">
+          <p class="product-count">{{ totalCount() }} products found</p>
+          @if (hasActiveFilters()) {
+            <span class="muted-meta">Filtered results active</span>
+          }
+        </div>
 
         <section class="product-grid">
           @for (product of products(); track product.productId) {
             <article class="product-card">
-              <div class="product-placeholder">
-                <span class="product-icon" aria-hidden="true">
-                  {{ getInitials(product.productName) }}
-                </span>
-              </div>
+              <a [routerLink]="['/products', product.productId]" class="product-placeholder" [attr.aria-label]="'View ' + product.productName">
+                <app-product-visual
+                  [productName]="product.productName"
+                  [categoryName]="product.categoryName || product.category?.categoryName || 'General'"
+                />
+              </a>
 
               <div class="product-info">
                 <p class="product-category">
@@ -185,6 +227,7 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
                     </a>
                     <button
                       type="button"
+                      class="primary-btn small-btn"
                       [disabled]="addingProductId() === product.productId"
                       (click)="addToCart(product.productId)">
                       {{ addingProductId() === product.productId ? 'Adding...' : 'Add to Cart' }}
@@ -208,7 +251,7 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
                 class="pagination-btn"
                 [disabled]="!hasPreviousPage()"
                 (click)="previousPage()">
-                Previous
+                &larr; Previous
               </button>
 
               <button
@@ -216,13 +259,15 @@ export type SortOption = 'name:asc' | 'name:desc' | 'price:asc' | 'price:desc';
                 class="pagination-btn"
                 [disabled]="!hasNextPage()"
                 (click)="nextPage()">
-                Next
+                Next &rarr;
               </button>
             </div>
           </nav>
         }
       }
     </main>
+
+    <app-site-footer />
   `
 })
 export class ProductsComponent implements OnInit {

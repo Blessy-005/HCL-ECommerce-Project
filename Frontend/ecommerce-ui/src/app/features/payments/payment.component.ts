@@ -6,184 +6,163 @@ import { catchError, of } from 'rxjs';
 import { PaymentService } from '../../core/services/payment.service';
 import { PaymentResponse } from '../../core/models/payment.model';
 import { NavbarComponent } from '../../shared/components/navbar.component';
+import { SiteFooterComponent } from '../../shared/components/site-footer.component';
 
 @Component({
   selector: 'app-payment',
   standalone: true,
-  imports: [CommonModule, RouterLink, NavbarComponent],
+  imports: [CommonModule, RouterLink, NavbarComponent, SiteFooterComponent],
   template: `
     <app-navbar />
 
-    <main class="payment-page">
-      <section class="payment-card">
-        @if (initializing()) {
-          <p class="subtitle">Checking payment status for Order #{{ orderId }}...</p>
-        } @else if (!payment()) {
-          <h1>Complete Your Payment</h1>
-          <p class="subtitle">Choose a simulated payment method for Order #{{ orderId }}.</p>
-
-          <label for="paymentMethod">Payment Method</label>
-          <select
-            id="paymentMethod"
-            [value]="paymentMethod()"
-            (change)="paymentMethod.set($any($event.target).value)">
-            <option value="UPI">UPI</option>
-            <option value="Card">Card</option>
-            <option value="CashOnDelivery">Cash on Delivery</option>
-          </select>
-
-          <p class="notice">
-            Demo simulation only: no real payment gateway is connected and no real money will be charged.
-            Submitting creates a Pending demo payment record that you can simulate completing or failing.
-          </p>
-
-          @if (errorMessage()) {
-            <p class="error" role="alert">{{ errorMessage() }}</p>
+    <main class="order-page">
+      <div class="payment-shell">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a routerLink="/">Home</a>
+          <span aria-hidden="true">/</span>
+          <a routerLink="/orders">My Orders</a>
+          @if (orderId > 0) {
+            <span aria-hidden="true">/</span>
+            <a [routerLink]="['/orders', orderId]">Order #{{ orderId }}</a>
           }
+          <span aria-hidden="true">/</span>
+          <span>Payment</span>
+        </nav>
 
-          <button type="button" (click)="submitPayment()" [disabled]="loading() || !orderId">
-            {{ loading() ? 'Creating...' : 'Create Payment' }}
-          </button>
+        <section class="confirmation-card payment-card-grid">
+          @if (initializing()) {
+            <div class="loading-panel" style="border: 0; box-shadow: none; padding: 24px 0;" role="status">
+              <div class="spinner" aria-hidden="true"></div>
+              <p class="muted-meta" style="margin: 0; font-size: 15px;">Checking payment status for Order #{{ orderId }}...</p>
+            </div>
+          } @else if (!payment()) {
+            <div>
+              <p class="eyebrow" style="margin: 0 0 6px; color: var(--primary); font-size: 12px; font-weight: 800; letter-spacing: 0.08em;">SIMULATED PAYMENT</p>
+              <h1 style="margin: 0 0 6px;">Complete Your Payment</h1>
+              <p class="subtitle" style="margin: 0;">Choose a simulated payment method for Order #{{ orderId }}.</p>
+            </div>
 
-          <a [routerLink]="['/orders', orderId]" *ngIf="orderId > 0">Back to Order Details</a>
-          <a routerLink="/orders">Back to My Orders</a>
-        } @else if (payment(); as currentPayment) {
-          <div class="success-icon" aria-hidden="true">&#10003;</div>
-          <h1>
-            {{
-              currentPayment.paymentStatus === 'Completed'
-                ? 'Simulated Payment Completed'
-                : currentPayment.paymentStatus === 'Failed'
-                  ? 'Simulated Payment Failed'
-                  : 'Payment Record Created'
-            }}
-          </h1>
-          <p class="subtitle">Demo payment record details for Order #{{ currentPayment.orderId }}.</p>
+            <div class="form-field" style="margin-bottom: 0;">
+              <label for="paymentMethod">Payment Method</label>
+              <select
+                id="paymentMethod"
+                class="category-select"
+                [value]="paymentMethod()"
+                (change)="paymentMethod.set($any($event.target).value)">
+                <option value="UPI">UPI</option>
+                <option value="Card">Card</option>
+                <option value="CashOnDelivery">Cash on Delivery</option>
+              </select>
+            </div>
 
-          <div class="payment-details">
-            <p><strong>Payment ID:</strong> #{{ currentPayment.paymentId }}</p>
-            <p><strong>Order ID:</strong> #{{ currentPayment.orderId }}</p>
-            <p><strong>Amount:</strong> &#8377;{{ currentPayment.amount.toFixed(2) }}</p>
-            <p><strong>Method:</strong> {{ currentPayment.paymentMethod }}</p>
-            <p><strong>Status:</strong> {{ currentPayment.paymentStatus }}</p>
-            @if (currentPayment.paymentDate) {
-              <p><strong>Updated On:</strong> {{ currentPayment.paymentDate | date:'medium' }}</p>
+            <p class="dashboard-alert-banner" style="margin: 0;">
+              Demo simulation only: no real payment gateway is connected and no real money will be charged.
+              Submitting creates a Pending demo payment record that you can simulate completing or failing.
+            </p>
+
+            @if (errorMessage()) {
+              <p class="cart-error" style="margin: 0;" role="alert">{{ errorMessage() }}</p>
             }
-          </div>
 
-          @if (statusMessage()) {
-            <p class="notice" role="status">{{ statusMessage() }}</p>
+            <div class="form-actions">
+              <button type="button" class="primary-btn" (click)="submitPayment()" [disabled]="loading() || !orderId">
+                {{ loading() ? 'Creating...' : 'Create Payment' }}
+              </button>
+              @if (orderId > 0) {
+                <a [routerLink]="['/orders', orderId]" class="secondary-btn link-btn">Back to Order Details</a>
+              }
+              <a routerLink="/orders" class="secondary-btn link-btn">Back to My Orders</a>
+            </div>
+          } @else if (payment(); as currentPayment) {
+            <div style="text-align: center;">
+              <div
+                class="success-symbol"
+                [style.background]="currentPayment.paymentStatus === 'Failed' ? 'var(--danger-soft)' : currentPayment.paymentStatus === 'Pending' ? 'var(--warning-soft)' : 'var(--success-soft)'"
+                [style.color]="currentPayment.paymentStatus === 'Failed' ? 'var(--danger)' : currentPayment.paymentStatus === 'Pending' ? 'var(--warning)' : 'var(--success)'"
+                aria-hidden="true">
+                {{ currentPayment.paymentStatus === 'Failed' ? '!' : '✓' }}
+              </div>
+              <h1 style="margin: 0 0 6px;">
+                {{
+                  currentPayment.paymentStatus === 'Completed'
+                    ? 'Simulated Payment Completed'
+                    : currentPayment.paymentStatus === 'Failed'
+                      ? 'Simulated Payment Failed'
+                      : 'Payment Record Created'
+                }}
+              </h1>
+              <p class="muted-meta" style="margin: 0; font-size: 14px;">
+                Demo payment record details for Order #{{ currentPayment.orderId }}.
+              </p>
+            </div>
+
+            <div class="order-information" style="padding: 16px; background: var(--surface-subtle); border-radius: var(--radius-sm); border: 1px solid var(--border); margin: 0;">
+              <p><strong>Payment ID:</strong> #{{ currentPayment.paymentId }}</p>
+              <p><strong>Order ID:</strong> #{{ currentPayment.orderId }}</p>
+              <p><strong>Amount:</strong> &#8377;{{ currentPayment.amount.toFixed(2) }}</p>
+              <p><strong>Method:</strong> {{ currentPayment.paymentMethod }}</p>
+              <p>
+                <strong>Status:</strong>
+                <span
+                  class="order-status"
+                  [class]="currentPayment.paymentStatus === 'Completed' ? 'status-completed' : currentPayment.paymentStatus === 'Failed' ? 'status-cancelled' : 'status-pending'">
+                  {{ currentPayment.paymentStatus }}
+                </span>
+              </p>
+              @if (currentPayment.paymentDate) {
+                <p><strong>Updated On:</strong> {{ currentPayment.paymentDate | date:'medium' }}</p>
+              }
+            </div>
+
+            @if (statusMessage()) {
+              <p class="cart-message" style="margin: 0;" role="status">{{ statusMessage() }}</p>
+            }
+
+            @if (errorMessage()) {
+              <p class="cart-error" style="margin: 0;" role="alert">{{ errorMessage() }}</p>
+            }
+
+            @if (currentPayment.paymentStatus !== 'Completed') {
+              <p class="dashboard-alert-banner" style="margin: 0;">
+                Use the demo controls below to simulate completing or failing this payment.
+                No real money is charged.
+              </p>
+
+              <div class="form-actions">
+                <button
+                  type="button"
+                  class="primary-btn"
+                  (click)="simulateStatus('Completed')"
+                  [disabled]="updatingStatus()">
+                  {{ updatingStatus() ? 'Updating...' : 'Simulate Payment Success' }}
+                </button>
+
+                <button
+                  type="button"
+                  class="danger-button"
+                  (click)="simulateStatus('Failed')"
+                  [disabled]="updatingStatus()">
+                  {{ updatingStatus() ? 'Updating...' : 'Simulate Payment Failure' }}
+                </button>
+              </div>
+            } @else {
+              <p class="cart-message" style="margin: 0;">
+                This demo payment has been marked Completed. No real money was transferred.
+              </p>
+            }
+
+            <div class="form-actions" style="border-top: 1px solid var(--border); padding-top: 16px;">
+              <a [routerLink]="['/orders', currentPayment.orderId]" class="secondary-btn link-btn">View Order Details</a>
+              <a routerLink="/orders" class="secondary-btn link-btn">View My Orders</a>
+              <a routerLink="/products" class="secondary-btn link-btn">Continue Shopping</a>
+            </div>
           }
-
-          @if (errorMessage()) {
-            <p class="error" role="alert">{{ errorMessage() }}</p>
-          }
-
-          @if (currentPayment.paymentStatus !== 'Completed') {
-            <p class="notice">
-              Use the demo controls below to simulate completing or failing this payment.
-              No real money is charged.
-            </p>
-
-            <button
-              type="button"
-              (click)="simulateStatus('Completed')"
-              [disabled]="updatingStatus()">
-              {{ updatingStatus() ? 'Updating...' : 'Simulate Payment Success' }}
-            </button>
-
-            <button
-              type="button"
-              class="fail-sim-btn"
-              (click)="simulateStatus('Failed')"
-              [disabled]="updatingStatus()">
-              {{ updatingStatus() ? 'Updating...' : 'Simulate Payment Failure' }}
-            </button>
-          } @else {
-            <p class="notice">
-              This demo payment has been marked Completed. No real money was transferred.
-            </p>
-          }
-
-          <a [routerLink]="['/orders', currentPayment.orderId]">View Order Details</a>
-          <a routerLink="/orders">View My Orders</a>
-          <a routerLink="/products">Continue Shopping</a>
-        }
-      </section>
+        </section>
+      </div>
     </main>
-  `,
-  styles: [`
-    .payment-page {
-      min-height: calc(100vh - 68px);
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      padding: 32px 16px;
-      background: #f5f7fb;
-    }
-    .payment-card {
-      width: 100%;
-      max-width: 480px;
-      padding: 32px;
-      background: white;
-      border-radius: 14px;
-      box-shadow: 0 5px 24px rgba(0,0,0,.08);
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-    h1 { margin: 0; color: #172554; }
-    .subtitle { color: #64748b; margin: 0; }
-    label { font-weight: 600; }
-    select {
-      padding: 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      font-size: 15px;
-      background: white;
-    }
-    button {
-      padding: 13px;
-      border: 0;
-      border-radius: 8px;
-      background: #2563eb;
-      color: white;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button.fail-sim-btn {
-      background: #dc2626;
-    }
-    button:disabled { opacity: .6; cursor: not-allowed; }
-    a { color: #2563eb; text-align: center; text-decoration: none; }
-    .notice {
-      padding: 12px;
-      background: #eff6ff;
-      color: #1e40af;
-      border-radius: 8px;
-      font-size: 13px;
-      line-height: 1.5;
-      margin: 0;
-    }
-    .error { color: #dc2626; margin: 0; }
-    .success-icon {
-      width: 54px;
-      height: 54px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      background: #dcfce7;
-      color: #15803d;
-      font-size: 30px;
-      font-weight: 700;
-    }
-    .payment-details {
-      padding: 14px;
-      background: #f8fafc;
-      border-radius: 8px;
-    }
-    .payment-details p { margin: 9px 0; }
-  `]
+
+    <app-site-footer />
+  `
 })
 export class PaymentComponent implements OnInit {
   private route = inject(ActivatedRoute);

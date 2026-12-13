@@ -7,26 +7,24 @@ import { InventoryService } from '../../core/services/inventory.service';
 import { ProductService } from '../../core/services/product.service';
 import { InventoryItem, StockViewFilter } from '../../core/models/inventory.model';
 import { Product } from '../../core/models/product.model';
-import { NavbarComponent } from '../../shared/components/navbar.component';
+import { AdminShellComponent } from '../../shared/components/admin-shell.component';
 
 @Component({
   selector: 'app-inventory-management',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, NavbarComponent],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, AdminShellComponent],
   template: `
-    <app-navbar />
-
-    <main class="management-page">
+    <app-admin-shell pageTitle="Inventory Management">
       <section class="catalogue-heading">
         <p class="eyebrow">STOCK CONTROL &amp; REPLENISHMENT</p>
-        <div class="card-header-row">
+        <div class="card-header-row" style="margin-bottom: 0;">
           <div>
             <h1>Inventory Management</h1>
             <p>Adjust stock levels, monitor reorder thresholds, and resolve shortages.</p>
           </div>
           <div class="header-actions">
-            <a routerLink="/admin/dashboard" class="link-pill secondary-pill">Back to Dashboard</a>
-            <a routerLink="/admin/products" class="link-pill secondary-pill">Manage Products</a>
+            <a routerLink="/admin/dashboard" class="secondary-btn link-btn">Back to Dashboard</a>
+            <a routerLink="/admin/products" class="secondary-btn link-btn">Manage Products</a>
           </div>
         </div>
       </section>
@@ -294,7 +292,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
           </form>
         }
       </section>
-    </main>
+    </app-admin-shell>
   `
 })
 export class InventoryManagementComponent implements OnInit {

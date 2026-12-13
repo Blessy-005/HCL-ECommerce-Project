@@ -10,27 +10,28 @@ import { Observable } from 'rxjs';
 import { ProductService } from '../../core/services/product.service';
 import { CategoryService } from '../../core/services/category.service';
 import { Category } from '../../core/models/category.model';
-import { NavbarComponent } from '../../shared/components/navbar.component';
+import { AdminShellComponent } from '../../shared/components/admin-shell.component';
 
 @Component({
   selector: 'app-product-form',
   standalone: true,
-  imports: [ReactiveFormsModule, RouterLink, NavbarComponent],
+  imports: [ReactiveFormsModule, RouterLink, AdminShellComponent],
   template: `
-    <app-navbar />
-
-    <main class="management-page">
+    <app-admin-shell [pageTitle]="isEditMode() ? 'Edit Product' : 'Add Product'">
       <section class="management-card form-container">
         <div class="card-header-row">
           <div>
-            <p class="eyebrow">PRODUCT MANAGEMENT</p>
-            <h1>{{ isEditMode() ? 'Edit Product' : 'Add New Product' }}</h1>
+            <p class="eyebrow" style="margin: 0 0 6px; color: var(--primary); font-size: 12px; font-weight: 800; letter-spacing: 0.08em;">PRODUCT MANAGEMENT</p>
+            <h1 style="margin: 0;">{{ isEditMode() ? 'Edit Product' : 'Add New Product' }}</h1>
           </div>
-          <a routerLink="/admin/products" class="link-pill secondary-pill">Back to Products</a>
+          <a routerLink="/admin/products" class="secondary-btn link-btn">Back to Products</a>
         </div>
 
         @if (loading()) {
-          <p class="status-message">Loading product details...</p>
+          <div class="loading-panel" style="border: 0; box-shadow: none; padding: 24px 0;" role="status">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="muted-meta" style="margin: 0; font-size: 15px;">Loading product details...</p>
+          </div>
         } @else {
           @if (errorMessage()) {
             <p class="cart-error" role="alert">{{ errorMessage() }}</p>
@@ -110,7 +111,7 @@ import { NavbarComponent } from '../../shared/components/navbar.component';
           </form>
         }
       </section>
-    </main>
+    </app-admin-shell>
   `
 })
 export class ProductFormComponent implements OnInit {
