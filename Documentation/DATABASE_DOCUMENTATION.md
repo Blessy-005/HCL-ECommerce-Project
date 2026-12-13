@@ -53,3 +53,22 @@ Categories (1) ──────< Products
 
 - Execute `Database/01_Create_ECommerceDB.sql` only when provisioning a fresh `ECommerceDB` instance.
 - Run [08_Day7_Database_Integrity_Audit.sql](../Database/08_Day7_Database_Integrity_Audit.sql) safely against existing populated databases to verify zero orphaned foreign keys, order/payment total consistency, and nonclustered lookup indexes.
+
+## Safe Database Backup & Restore Awareness
+
+Before demonstrations, schema changes, or release packaging, take a read-only full backup of `ECommerceDB` (using a dedicated local SQL backup directory; never place `.bak` files inside the Git workspace):
+
+```sql
+BACKUP DATABASE ECommerceDB
+TO DISK = N'C:\Backups\ECommerceDB_PreDemo.bak'
+WITH INIT, STATS = 10;
+```
+
+To verify backup readability before relying on it:
+
+```sql
+RESTORE VERIFYONLY
+FROM DISK = N'C:\Backups\ECommerceDB_PreDemo.bak';
+```
+
+*(Note: `WITH COMPRESSION` is omitted if targeting SQL Server Express, which does not enable backup compression on all Express editions.)*

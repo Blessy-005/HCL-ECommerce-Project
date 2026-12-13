@@ -346,4 +346,80 @@ public class ProductServiceTests
         Assert.Equal("Minimum price cannot exceed maximum price.", result.ErrorMessage);
         _productRepoMock.Verify(r => r.GetPagedAsync(It.IsAny<ProductQueryParameters>()), Times.Never);
     }
+
+    [Fact]
+    public async Task SearchAsync_EmptyKeyword_ShouldReturnAllProducts()
+    {
+        _productRepoMock.Setup(r => r.GetAllWithCategoryAsync()).ReturnsAsync(new List<Product>
+        {
+            new() { ProductId = 1, ProductName = "Mouse", Price = 500m, CategoryId = 1, IsActive = true }
+        });
+
+        var result = (await _service.SearchAsync("   ")).ToList();
+
+        Assert.Single(result);
+        _productRepoMock.Verify(r => r.GetAllWithCategoryAsync(), Times.Once);
+        _productRepoMock.Verify(r => r.SearchAsync(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SearchAsync_Keyword_ShouldTrimAndSearchRepository()
+    {
+        _productRepoMock.Setup(r => r.SearchAsync("mouse")).ReturnsAsync(new List<Product>
+        {
+            new() { ProductId = 2, ProductName = "Wireless Mouse", Price = 599m, CategoryId = 1, IsActive = true }
+        });
+
+        var result = (await _service.SearchAsync("  mouse ")).ToList();
+
+        Assert.Single(result);
+        Assert.Equal("Wireless Mouse", result[0].ProductName);
+        _productRepoMock.Verify(r => r.SearchAsync("mouse"), Times.Once);
+    }
+
+    [Fact]
+    public async Task FilterAsync_EmptyOrNull_ShouldReturnAllProducts()
+    {
+        _productRepoMock.Setup(r => r.GetAllWithCategoryAsync()).ReturnsAsync(new List<Product>
+        {
+            new() { ProductId = 1, ProductName = "Keyboard", Price = 999m, CategoryId = 1, IsActive = true }
+        });
+
+        var result = await _service.FilterAsync(new ProductQueryParameters());
+
+        Assert.Equal(ServiceStatus.Ok, result.Status);
+        Assert.Single(result.Data!);
+        _productRepoMock.Verify(r => r.FilterAsync(It.IsAny<ProductQueryParameters>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task FilterAsync_ValidAndInvalidFilters_ShouldValidateAndDelegate()
+    {
+        _productRepoMock
+            .Setup(r => r.FilterAsync(It.Is<ProductQueryParameters>(q => q.CategoryId == 1 && q.MinPrice == 100m)))
+            .ReturnsAsync(new List<Product>
+            {
+                new() { ProductId = 3, ProductName = "Headset", Price = 1200m, CategoryId = 1, IsActive = true }
+            });
+
+        var okResult = await _service.FilterAsync(new ProductQueryParameters
+        {
+            CategoryId = 1,
+            MinPrice = 100m
+        });
+        Assert.Equal(ServiceStatus.Ok, okResult.Status);
+        Assert.Single(okResult.Data!);
+
+        var badFilterResult = await _service.FilterAsync(new ProductQueryParameters
+        {
+            MinPrice = -5m
+        });
+        Assert.Equal(ServiceStatus.BadRequest, badFilterResult.Status);
+
+        var badSortResult = await _service.GetPagedAsync(new ProductQueryParameters
+        {
+            SortBy = "invalid"
+        });
+        Assert.Equal(ServiceStatus.BadRequest, badSortResult.Status);
+    }
 }

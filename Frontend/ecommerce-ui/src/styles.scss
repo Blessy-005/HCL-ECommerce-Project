@@ -120,6 +120,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
   background: white;
   box-shadow: 0 2px 10px rgba(20, 30, 60, 0.06);
 }
@@ -129,12 +131,15 @@ body {
   font-size: 22px;
   font-weight: 800;
   text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .store-header nav {
   display: flex;
   align-items: center;
-  gap: 24px;
+  flex-wrap: wrap;
+  gap: 10px 18px;
 }
 
 .store-header nav a,
@@ -142,6 +147,7 @@ body {
   color: #39445b;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .store-header nav a.active {
